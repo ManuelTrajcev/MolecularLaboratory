@@ -2682,10 +2682,6 @@ PrefabInstance:
       propertyPath: m_IsActive
       value: 0
       objectReference: {fileID: 0}
-    - target: {fileID: 3502053596245431531, guid: f808d68bfcfd04d968aa66209cee612c, type: 3}
-      propertyPath: zoomFieldOfView
-      value: 10
-      objectReference: {fileID: 0}
     - target: {fileID: 7913750732026672657, guid: f808d68bfcfd04d968aa66209cee612c, type: 3}
       propertyPath: m_LocalPosition.x
       value: 0
