@@ -44,7 +44,7 @@ namespace MolecularLab.UI
             }
 
             Build();
-            _label.text = compound != null ? FormatFormula(compound.Formula) : string.Empty;
+            _label.text = compound != null ? BenchRecipe.Formula(compound.Formula) : string.Empty;
             UpdatePosition();
         }
 
@@ -98,6 +98,10 @@ namespace MolecularLab.UI
             _label = label.GetComponent<TextMeshProUGUI>();
             _label.color = textColor;
             _label.fontSize = fontSize;
+            _label.enableAutoSizing = true;
+            _label.fontSizeMax = fontSize;
+            _label.fontSizeMin = fontSize * 0.45f;
+            _label.textWrappingMode = TextWrappingModes.NoWrap;
             _label.fontStyle = FontStyles.Bold;
             _label.alignment = TextAlignmentOptions.Center;
             _label.raycastTarget = false;
@@ -147,21 +151,6 @@ namespace MolecularLab.UI
                 return;
 
             transform.rotation = Quaternion.LookRotation(direction.normalized, cam.transform.up);
-        }
-
-        private static string FormatFormula(string formula)
-        {
-            if (string.IsNullOrEmpty(formula))
-                return string.Empty;
-
-            var sb = new System.Text.StringBuilder(formula.Length * 2);
-            for (int i = 0; i < formula.Length; i++)
-            {
-                char c = formula[i];
-                sb.Append(char.IsDigit(c) ? $"<sub>{c}</sub>" : c.ToString());
-            }
-
-            return sb.ToString();
         }
 
         private static Sprite GetBubbleSprite()

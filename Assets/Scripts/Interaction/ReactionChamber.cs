@@ -5,7 +5,6 @@ using MolecularLab.Chemistry;
 using MolecularLab.Managers;
 using MolecularLab.UI;
 using UnityEngine;
-using UnityEngine.XR.Interaction.Toolkit.Interactables;
 
 namespace MolecularLab.Interaction
 {
@@ -36,10 +35,20 @@ namespace MolecularLab.Interaction
 
         public event Action<ReactionRecipeSO> RecipeReacted;
         public IReadOnlyDictionary<CompoundSO, int> Contents => _contents;
+        public bool IsReacting => _reacting;
         public bool IsAtomStaged(Atom atom) => atom != null && _stagedAtoms.Contains(atom);
+
+        private static bool AcceptsExplicitDropsOnly => LevelManager.Instance?.BenchActive == true;
 
         public void ClearAllContents()
         {
+            // Reset can be pressed while the final ingredients are combining.
+            if (_reacting)
+            {
+                StopAllCoroutines();
+                _reacting = false;
+            }
+
             foreach (var tag in new List<MoleculeTag>(_inside))
             {
                 if (tag != null)
@@ -126,6 +135,9 @@ namespace MolecularLab.Interaction
 
         private void OnTriggerEnter(Collider other)
         {
+            if (AcceptsExplicitDropsOnly)
+                return;
+
             var tag = ResolveTag(other);
             if (tag == null) return;
             if (IsBeingDragged(Molecule.BuildFrom(tag.Owner))) return;
@@ -138,6 +150,9 @@ namespace MolecularLab.Interaction
 
         private void OnTriggerExit(Collider other)
         {
+            if (AcceptsExplicitDropsOnly)
+                return;
+
             var tag = ResolveTag(other);
             if (tag == null) return;
             if (!_inside.Remove(tag)) return;
@@ -149,6 +164,9 @@ namespace MolecularLab.Interaction
 
         private void OnTagBroken(MoleculeTag tag)
         {
+            if (AcceptsExplicitDropsOnly && _reacting)
+                return;
+
             if (!_inside.Remove(tag)) return;
             tag.Broken -= OnTagBroken;
             if (tag.Compound != null) Increment(tag.Compound, -1);
@@ -158,7 +176,7 @@ namespace MolecularLab.Interaction
 
         public void RefreshContentsFromScene()
         {
-            if (_trigger == null) return;
+            if (_trigger == null || AcceptsExplicitDropsOnly) return;
 
             var identifier = MoleculeIdentifier.Instance ?? FindFirstObjectByType<MoleculeIdentifier>();
             if (identifier == null) return;
@@ -170,7 +188,7 @@ namespace MolecularLab.Interaction
             for (int i = 0; i < active.Count; i++)
             {
                 var tag = active[i];
-                if (tag == null || tag.Owner == null || tag.Compound == null) continue;
+                if (tag == null || tag.Owner == null || !tag.Owner.gameObject.activeInHierarchy || tag.Compound == null) continue;
                 if (!IsInside(tag)) continue;
 
                 nextInside.Add(tag);
@@ -244,12 +262,7 @@ namespace MolecularLab.Interaction
                 var atom = snap.Atoms[i];
                 if (atom == null) continue;
 
-                var grab = atom.GetComponent<XRGrabInteractable>();
-                if (grab != null && grab.isSelected)
-                    return true;
-
-                var sensor = atom.GetComponent<AtomGrabSensor>();
-                if (sensor != null && sensor.IsDraggingWholeMolecule)
+                if (atom.TryGetComponent<AtomGrabSensor>(out var sensor) && sensor.IsHeld)
                     return true;
             }
 
@@ -257,6 +270,11 @@ namespace MolecularLab.Interaction
         }
 
         public ChamberAcceptResult TryAcceptReleasedMolecule(Atom seed)
+        {
+            return TryStageMolecule(seed, requireProximity: true);
+        }
+
+        internal ChamberAcceptResult TryStageMolecule(Atom seed, bool requireProximity)
         {
             if (seed == null || _trigger == null) return ChamberAcceptResult.TooFar;
 
@@ -277,7 +295,7 @@ namespace MolecularLab.Interaction
 
             Bounds bounds = _trigger.bounds;
             bounds.Expand(new Vector3(acceptHorizontalPadding * 2f, acceptVerticalPadding * 2f, acceptHorizontalPadding * 2f));
-            if (!bounds.Contains(centroid))
+            if (requireProximity && !bounds.Contains(centroid))
                 return ChamberAcceptResult.TooFar;
 
             var tag = ResolveTag(seed);
@@ -300,15 +318,7 @@ namespace MolecularLab.Interaction
             {
                 var atom = snap.Atoms[i];
                 if (atom == null) continue;
-                Vector3 next = atom.transform.position + delta;
-                atom.transform.position = next;
-                if (atom.TryGetComponent<Rigidbody>(out var rb))
-                {
-                    rb.position = next;
-                    rb.linearVelocity = Vector3.zero;
-                    rb.angularVelocity = Vector3.zero;
-                }
-                atom.Freeze();
+                PositionAtom(atom, atom.transform.position + delta);
             }
 
             if (debugLog) Debug.Log($"[Chamber] accepted molecule near chamber ({snap.Atoms.Count} atoms)");
@@ -924,6 +934,9 @@ namespace MolecularLab.Interaction
             if (formula == "NH3")
                 return TryLayoutRadialProduct(atoms, center, "N", "H", 3, 0.9f);
 
+            if (formula == "C6H12O6")
+                return TryLayoutGlucose(atoms, center);
+
             return false;
         }
 
@@ -984,7 +997,63 @@ namespace MolecularLab.Interaction
             if (formula == "NH3")
                 return TryBondRadialProduct(atoms, bondManager, "N", "H", 3);
 
+            if (formula == "C6H12O6")
+                return TryBondGlucose(atoms, bondManager);
+
             return false;
+        }
+
+        private static bool TryLayoutGlucose(List<Atom> atoms, Vector3 center)
+        {
+            var carbons = AtomsBySymbol(atoms, "C");
+            var hydrogens = AtomsBySymbol(atoms, "H");
+            var oxygens = AtomsBySymbol(atoms, "O");
+            if (carbons.Count != 6 || hydrogens.Count != 12 || oxygens.Count != 6)
+                return false;
+
+            // Open-chain D-glucose as a Fischer projection, with C1 at the top.
+            float spacing = ProductBondLength(carbons[0], carbons[1]);
+            for (int i = 0; i < carbons.Count; i++)
+            {
+                var carbonPosition = center + Vector3.forward * ((2.5f - i) * spacing);
+                var oxygenSide = i == 2 ? Vector3.left : Vector3.right;
+                var oxygenPosition = carbonPosition + oxygenSide * ProductBondLength(carbons[i], oxygens[i]);
+                PositionAtom(carbons[i], carbonPosition);
+                PositionAtom(oxygens[i], oxygenPosition);
+                PositionAtom(hydrogens[i], carbonPosition - oxygenSide * ProductBondLength(carbons[i], hydrogens[i]));
+
+                if (i > 0)
+                {
+                    var hydroxylHydrogen = hydrogens[i + 6];
+                    PositionAtom(hydroxylHydrogen, oxygenPosition + oxygenSide * ProductBondLength(oxygens[i], hydroxylHydrogen));
+                }
+            }
+
+            PositionAtom(hydrogens[6], carbons[5].transform.position + Vector3.back * ProductBondLength(carbons[5], hydrogens[6]));
+            return true;
+        }
+
+        private static bool TryBondGlucose(List<Atom> atoms, BondManager manager)
+        {
+            const string formula = "C6H12O6";
+            var carbons = AtomsBySymbol(atoms, "C");
+            var hydrogens = AtomsBySymbol(atoms, "H");
+            var oxygens = AtomsBySymbol(atoms, "O");
+            if (carbons.Count != 6 || hydrogens.Count != 12 || oxygens.Count != 6)
+                return false;
+
+            CreateProductBond(manager, carbons[0], oxygens[0], 2, formula);
+            CreateProductBond(manager, carbons[0], hydrogens[0], 1, formula);
+            for (int i = 1; i < carbons.Count; i++)
+            {
+                CreateProductBond(manager, carbons[i - 1], carbons[i], 1, formula);
+                CreateProductBond(manager, carbons[i], oxygens[i], 1, formula);
+                CreateProductBond(manager, carbons[i], hydrogens[i], 1, formula);
+                CreateProductBond(manager, oxygens[i], hydrogens[i + 6], 1, formula);
+            }
+
+            CreateProductBond(manager, carbons[5], hydrogens[6], 1, formula);
+            return true;
         }
 
         private static bool TryLayoutRadialProduct(List<Atom> atoms, Vector3 center, string centerSymbol, string outerSymbol, int outerCount, float arcScale)
@@ -1174,7 +1243,6 @@ namespace MolecularLab.Interaction
                 if (atom == null) continue;
 
                 _stagedAtoms.Add(atom);
-                atom.Freeze();
                 SetAtomInteractable(atom, false);
                 LockStagedAtom(atom);
                 HideAtomSymbol(atom);
@@ -1203,23 +1271,18 @@ namespace MolecularLab.Interaction
             if (atom.TryGetComponent<Rigidbody>(out var rb))
             {
                 rb.position = position;
-                rb.linearVelocity = Vector3.zero;
-                rb.angularVelocity = Vector3.zero;
+                if (!rb.isKinematic)
+                    atom.Freeze();
             }
         }
 
         private static void LockStagedAtom(Atom atom)
         {
-            if (atom == null)
+            if (atom == null || !atom.TryGetComponent<Rigidbody>(out var rb) || rb.isKinematic)
                 return;
 
             atom.Freeze();
-            if (atom.TryGetComponent<Rigidbody>(out var rb))
-            {
-                rb.linearVelocity = Vector3.zero;
-                rb.angularVelocity = Vector3.zero;
-                rb.isKinematic = true;
-            }
+            rb.isKinematic = true;
         }
 
         private static void HideAtomSymbol(Atom atom)
@@ -1325,6 +1388,9 @@ namespace MolecularLab.Interaction
             foreach (var bond in bonds)
                 bond.transform.SetParent(root.transform, true);
 
+            if (AcceptsExplicitDropsOnly)
+                return;
+
             var label = MoleculeFormulaBillboard.Create(compound, atoms);
             if (label != null)
                 label.transform.SetParent(root.transform, true);
@@ -1390,10 +1456,6 @@ namespace MolecularLab.Interaction
         {
             if (atom == null)
                 return;
-
-            var grab = atom.GetComponent<XRGrabInteractable>();
-            if (grab != null)
-                grab.enabled = interactable;
 
             var sensor = atom.GetComponent<AtomGrabSensor>();
             if (sensor != null)

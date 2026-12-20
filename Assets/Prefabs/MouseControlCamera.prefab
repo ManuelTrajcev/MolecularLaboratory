@@ -66,7 +66,7 @@ Camera:
     y: 0
     width: 1
     height: 1
-  near clip plane: 0.3
+  near clip plane: 0.025
   far clip plane: 1000
   field of view: 60
   orthographic: 0
@@ -78,7 +78,7 @@ Camera:
   m_RenderingPath: -1
   m_TargetTexture: {fileID: 0}
   m_TargetDisplay: 0
-  m_TargetEye: 3
+  m_TargetEye: 0
   m_HDR: 1
   m_AllowMSAA: 1
   m_AllowDynamicResolution: 0
@@ -123,7 +123,7 @@ MonoBehaviour:
   m_StopNaN: 0
   m_Dithering: 0
   m_ClearDepth: 1
-  m_AllowXRRendering: 1
+  m_AllowXRRendering: 0
   m_AllowHDROutput: 1
   m_UseScreenCoordOverride: 0
   m_ScreenSizeOverride: {x: 0, y: 0, z: 0, w: 0}
@@ -150,28 +150,36 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 409b4c4cfcab2a84283432139f3cfd6b, type: 3}
   m_Name: 
   m_EditorClassIdentifier: '::'
-  moveSpeed: 1.5
-  lookSensitivity: 0.05
+  moveSpeed: 2.8
+  lookSensitivity: 0.1
+  movementAcceleration: 20
+  movementBraking: 30
   sprintMultiplier: 2
   precisionMultiplier: 0.35
   minVerticalPosition: 0.6
   maxVerticalPosition: 2.4
+  horizontalXLimits: {x: -2.35, y: 2.35}
+  horizontalZLimits: {x: -3.7, y: 1.6}
   reachDistance: 20
-  minHoldDistance: 0.15
-  maxHoldDistance: 20
+  minHoldDistance: 0.25
+  maxHoldDistance: 8
   scrollDistanceSpeed: 0.35
   heldKeyboardMoveSpeed: 2.2
+  heldRotationSpeed: 90
   deleteRayRadius: 0.035
   interactionMask:
     serializedVersion: 2
     m_Bits: 4294967295
   normalFieldOfView: 60
-  zoomFieldOfView: 10
+  zoomFieldOfView: 26
   zoomTransitionSpeed: 10
   useCurrentCameraFovAsNormal: 1
   showCrosshair: 1
-  crosshairSize: 24
-  crosshairThickness: 3
-  crosshairColor: {r: 0, g: 1, b: 0.2, a: 0.95}
+  crosshairSize: 16
+  crosshairThickness: 2
+  crosshairColor: {r: 0.92, g: 0.98, b: 1, a: 0.94}
+  targetCrosshairColor: {r: 1, g: 0.8, b: 0.2, a: 1}
+  holdingCrosshairColor: {r: 0.35, g: 0.85, b: 1, a: 1}
   crosshairSortingOrder: 32000
+  capturePrompt: Click to control the camera
   debugLog: 0

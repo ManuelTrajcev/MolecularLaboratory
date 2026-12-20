@@ -4,7 +4,6 @@ using System.Collections.Generic;
 using MolecularLab.Chemistry;
 using MolecularLab.Managers;
 using UnityEngine;
-using UnityEngine.XR.Interaction.Toolkit.Interactables;
 
 namespace MolecularLab.Interaction
 {
@@ -31,6 +30,7 @@ namespace MolecularLab.Interaction
         public CompoundSO TargetCompound => _targetCompound;
         public Transform AtomSpawnAnchor => atomSpawnAnchor;
         public bool HasActiveTarget => _targetCompound != null;
+        public bool IsBuilding => _buildRoutine != null;
         public Vector3 GuidanceTarget => _trigger != null ? _trigger.bounds.center : transform.position;
 
         private void Awake()
@@ -160,12 +160,13 @@ namespace MolecularLab.Interaction
             for (int i = 0; i < atoms.Count; i++)
             {
                 if (atoms[i] == null) continue;
-                atoms[i].Freeze();
+                if (atoms[i].TryGetComponent<Rigidbody>(out var body) && !body.isKinematic)
+                    atoms[i].Freeze();
                 SetAtomInteractable(atoms[i], true);
             }
 
             ForceIdentify(atoms);
-            var tag = ResolveTag(atoms);
+            var tag = ResolveTag(atoms, target);
             _stagedAtoms.Clear();
             _acceptedCounts.Clear();
             _buildRoutine = null;
@@ -414,7 +415,7 @@ namespace MolecularLab.Interaction
             }
         }
 
-        private static MoleculeTag ResolveTag(IReadOnlyList<Atom> atoms)
+        private static MoleculeTag ResolveTag(IReadOnlyList<Atom> atoms, CompoundSO target)
         {
             if (atoms == null)
                 return null;
@@ -428,7 +429,7 @@ namespace MolecularLab.Interaction
                 for (int j = 0; j < snap.Atoms.Count; j++)
                 {
                     var tag = snap.Atoms[j] != null ? snap.Atoms[j].GetComponent<MoleculeTag>() : null;
-                    if (tag != null)
+                    if (tag != null && AreEquivalent(tag.Compound, target))
                         return tag;
                 }
             }
@@ -440,10 +441,6 @@ namespace MolecularLab.Interaction
         {
             if (atom == null)
                 return;
-
-            var grab = atom.GetComponent<XRGrabInteractable>();
-            if (grab != null)
-                grab.enabled = interactable;
 
             var sensor = atom.GetComponent<AtomGrabSensor>();
             if (sensor != null)
@@ -459,8 +456,8 @@ namespace MolecularLab.Interaction
             if (atom.TryGetComponent<Rigidbody>(out var rb))
             {
                 rb.position = position;
-                rb.linearVelocity = Vector3.zero;
-                rb.angularVelocity = Vector3.zero;
+                if (!rb.isKinematic)
+                    atom.Freeze();
             }
         }
 

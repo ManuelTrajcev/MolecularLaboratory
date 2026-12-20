@@ -1,25 +1,29 @@
 using System.Collections;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.SceneManagement;
+using UnityEngine.UI;
 
 namespace MolecularLab.Managers
 {
     public class SceneFadeManager : MonoBehaviour
     {
         public static SceneFadeManager Instance { get; private set; }
+        public static bool IsTransitioning => Instance != null && Instance._transitioning;
 
         [SerializeField, Min(0f)] private float fadeOutDuration = 0.35f;
         [SerializeField, Min(0f)] private float fadeInDuration = 0.35f;
-        [SerializeField] private float fadeDistance = 0.25f;
         [SerializeField] private Color fadeColor = Color.black;
 
-        private GameObject _fadePlane;
-        private Renderer _fadeRenderer;
-        private Material _fadeMaterial;
-        private Coroutine _transitionRoutine;
+        private GameObject _overlay;
+        private Image _fadeImage;
+        private bool _transitioning;
 
         public static void LoadScene(string sceneName)
         {
+            if (string.IsNullOrWhiteSpace(sceneName))
+                return;
+
             EnsureInstance().LoadSceneWithFade(sceneName);
         }
 
@@ -36,143 +40,107 @@ namespace MolecularLab.Managers
         {
             if (Instance != null && Instance != this)
             {
-                Destroy(gameObject);
+                Destroy(this);
                 return;
             }
 
             Instance = this;
+            if (transform.parent != null)
+                transform.SetParent(null);
+
             DontDestroyOnLoad(gameObject);
-            EnsureFadePlane();
-            SetFadeAlpha(0f);
-            _fadePlane.SetActive(false);
+            CreateOverlay();
+        }
+
+        private void OnDestroy()
+        {
+            if (Instance == this)
+                Instance = null;
+
+            if (_overlay != null)
+                Destroy(_overlay);
         }
 
         private void LoadSceneWithFade(string sceneName)
         {
-            if (string.IsNullOrWhiteSpace(sceneName))
+            if (_transitioning)
                 return;
 
-            if (_transitionRoutine != null)
-                StopCoroutine(_transitionRoutine);
+            if (!Application.CanStreamedLevelBeLoaded(sceneName))
+            {
+                Debug.LogError($"Cannot load scene '{sceneName}'. Check the build profile's scene list.", this);
+                return;
+            }
 
-            _transitionRoutine = StartCoroutine(Transition(sceneName));
+            _transitioning = true;
+            StartCoroutine(Transition(sceneName));
         }
 
         private IEnumerator Transition(string sceneName)
         {
-            EnsureFadePlane();
-            AttachToCamera();
-            _fadePlane.SetActive(true);
+            SetFadeAlpha(0f);
+            _overlay.SetActive(true);
 
-            yield return Fade(0f, 1f, fadeOutDuration);
+            try
+            {
+                yield return Fade(0f, 1f, fadeOutDuration);
 
-            KeepFadePlaneAliveDuringLoad();
-            var load = SceneManager.LoadSceneAsync(sceneName);
-            while (load != null && !load.isDone)
-                yield return null;
+                var load = SceneManager.LoadSceneAsync(sceneName);
+                if (load != null)
+                    yield return load;
 
-            yield return WaitForSceneCamera();
-
-            yield return Fade(1f, 0f, fadeInDuration);
-
-            _fadePlane.SetActive(false);
-            _transitionRoutine = null;
+                yield return Fade(1f, 0f, fadeInDuration);
+            }
+            finally
+            {
+                _overlay.SetActive(false);
+                _transitioning = false;
+            }
         }
 
         private IEnumerator Fade(float from, float to, float duration)
         {
-            if (duration <= 0f)
-            {
-                SetFadeAlpha(to);
-                yield break;
-            }
-
             float elapsed = 0f;
             while (elapsed < duration)
             {
                 elapsed += Time.unscaledDeltaTime;
-                float t = Mathf.Clamp01(elapsed / duration);
-                SetFadeAlpha(Mathf.Lerp(from, to, t));
+                float progress = Mathf.Clamp01(elapsed / duration);
+                SetFadeAlpha(Mathf.Lerp(from, to, progress));
                 yield return null;
             }
 
             SetFadeAlpha(to);
         }
 
-        private void EnsureFadePlane()
+        private void CreateOverlay()
         {
-            if (_fadePlane != null && _fadeRenderer != null)
-                return;
+            _overlay = new GameObject("Scene Fade Overlay", typeof(RectTransform), typeof(Canvas), typeof(GraphicRaycaster));
+            _overlay.SetActive(false);
 
-            _fadePlane = GameObject.CreatePrimitive(PrimitiveType.Quad);
-            _fadePlane.name = "SceneFadePlane";
-            DontDestroyOnLoad(_fadePlane);
+            var canvas = _overlay.GetComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.sortingOrder = short.MaxValue;
 
-            var collider = _fadePlane.GetComponent<Collider>();
-            if (collider != null)
-                Destroy(collider);
+            // Consume pointer input while the transition covers the menu or the laboratory.
+            var surface = new GameObject("Fade Surface", typeof(RectTransform), typeof(Image), typeof(EventTrigger));
+            surface.transform.SetParent(_overlay.transform, false);
 
-            _fadeRenderer = _fadePlane.GetComponent<Renderer>();
-            _fadeMaterial = new Material(Shader.Find("Sprites/Default") ?? Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Unlit/Color") ?? Shader.Find("Standard"));
-            _fadeMaterial.name = "Runtime Scene Fade Material";
-            _fadeMaterial.renderQueue = 5000;
-            _fadeRenderer.sharedMaterial = _fadeMaterial;
-            _fadeRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            _fadeRenderer.receiveShadows = false;
-        }
+            _fadeImage = surface.GetComponent<Image>();
+            var rect = _fadeImage.rectTransform;
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.offsetMin = Vector2.zero;
+            rect.offsetMax = Vector2.zero;
 
-        private bool AttachToCamera()
-        {
-            Camera cam = Camera.main;
-            if (cam == null || _fadePlane == null)
-                cam = FindFirstObjectByType<Camera>(FindObjectsInactive.Exclude);
-            if (cam == null || _fadePlane == null)
-                return false;
-
-            _fadePlane.transform.SetParent(cam.transform, false);
-            float distance = Mathf.Max(fadeDistance, cam.nearClipPlane + 0.01f);
-            _fadePlane.transform.localPosition = new Vector3(0f, 0f, distance);
-            _fadePlane.transform.localRotation = Quaternion.identity;
-
-            float height = 2f * distance * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
-            float width = height * cam.aspect;
-            _fadePlane.transform.localScale = new Vector3(width, height, 1f);
-            return true;
-        }
-
-        private void KeepFadePlaneAliveDuringLoad()
-        {
-            if (_fadePlane == null)
-                return;
-
-            _fadePlane.transform.SetParent(transform, true);
-            DontDestroyOnLoad(_fadePlane);
-        }
-
-        private IEnumerator WaitForSceneCamera()
-        {
-            const int maxAttempts = 30;
-            for (int i = 0; i < maxAttempts; i++)
-            {
-                if (AttachToCamera())
-                    yield break;
-
-                yield return null;
-            }
+            SetFadeAlpha(0f);
+            DontDestroyOnLoad(_overlay);
         }
 
         private void SetFadeAlpha(float alpha)
         {
-            if (_fadeMaterial == null)
-                return;
-
             Color color = fadeColor;
-            color.a = Mathf.Clamp01(alpha);
-            if (_fadeMaterial.HasProperty("_BaseColor"))
-                _fadeMaterial.SetColor("_BaseColor", color);
-
-            if (_fadeMaterial.HasProperty("_Color"))
-                _fadeMaterial.SetColor("_Color", color);
+            color.a = alpha;
+            _fadeImage.color = color;
         }
     }
 }

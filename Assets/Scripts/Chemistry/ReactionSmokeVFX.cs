@@ -39,6 +39,7 @@ namespace MolecularLab.Chemistry
             go.transform.position = position;
 
             var ps = go.AddComponent<ParticleSystem>();
+            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
 
             var main = ps.main;
             main.duration          = Duration;

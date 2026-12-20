@@ -1,6 +1,3 @@
-using MolecularLab.Interaction;
-using UnityEngine;
-
 namespace MolecularLab.UI
 {
     public static class LaboratoryInstructionContent
@@ -8,50 +5,30 @@ namespace MolecularLab.UI
         public const string WelcomeText = "Welcome to the Molecular Laboratory";
 
         public const string GameplayText =
-            "Gameplay\n\n"
-            + "- Look at the table on your right for the equation\n"
-            + "- Pick required atoms from the Periodic Table\n"
-            + "- Drop single atoms into the Small Chamber\n"
-            + "- The Small Chamber builds the needed molecule\n"
-            + "- Move completed molecules to the Big Chamber\n"
-            + "- Placed molecules become locked and non-interactable\n"
-            + "- Wrong atoms/molecules are rejected\n"
-            + "- Hints guide you after inactivity and on level start\n"
-            + "- Reset clears the current level; Next/Retry appears after reactions";
+            "<b>Build a reaction</b>\n\n"
+            + "1. Read the equation on the table to your right.\n"
+            + "2. Pick the atoms you need from the Periodic Table.\n"
+            + "3. Drop atoms into the Small Molecule Chamber.\n"
+            + "4. Move completed molecules to the Reaction Chamber.\n\n"
+            + "Aim at a chamber to line up a drop. Hold Ctrl to place manually.\n"
+            + "Incorrect pieces return. Use Reset to restart or Next to continue.";
 
         public const string MouseControlsText =
-            "Controls\n\n"
-            + "- Mouse look aims the camera\n"
-            + "- WASD moves, Space/C moves up/down, limited to lab height\n"
-            + "- Left mouse grabs/selects atoms, molecules, and buttons\n"
-            + "- Mouse wheel moves held atoms/molecules closer/farther\n"
-            + "- Shift + WASD moves the held atom/molecule\n"
-            + "- Y shows/hides info\n"
-            + "- Z zooms, X deletes aimed atom";
-
-        public const string XrControlsText =
-            "Controls\n\n"
-            + "- Right controller: grab/select atoms, molecules, and buttons\n"
-            + "- Left controller Y shows/hides info\n"
-            + "- Left controller grip deletes a targeted atom\n"
-            + "- Hold right B button to zoom";
+            "<b>Move and look</b>\n"
+            + "Mouse to look · WASD to move · Space / C to rise / descend\n"
+            + "Shift to move faster · Ctrl for precision\n"
+            + "Hold Z or right mouse to zoom\n\n"
+            + "<b>Handle atoms and molecules</b>\n"
+            + "Left-click to select, or hold and drag to move a piece\n"
+            + "Scroll to adjust depth · Q / E to rotate\n"
+            + "Shift + movement keys to reposition the held piece\n"
+            + "X to delete the aimed unstaged atom\n\n"
+            + "Y toggles help. Esc frees the cursor and cancels a grab.\n"
+            + "Click the lab view to recapture the mouse.";
 
         public static string GetActiveControlsText()
         {
-            return IsMouseControlCameraActive() ? MouseControlsText : XrControlsText;
-        }
-
-        public static bool IsMouseControlCameraActive()
-        {
-            Camera cam = Camera.main;
-            if (cam != null && cam.TryGetComponent<MouseControlCamera>(out var cameraController) &&
-                cameraController.isActiveAndEnabled)
-            {
-                return true;
-            }
-
-            var activeController = Object.FindFirstObjectByType<MouseControlCamera>(FindObjectsInactive.Exclude);
-            return activeController != null && activeController.isActiveAndEnabled;
+            return MouseControlsText;
         }
     }
 }

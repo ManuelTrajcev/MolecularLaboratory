@@ -9,14 +9,12 @@ Living list of work remaining. Group order = rough priority. Mark items `[x]` as
 - [ ] **`M_Atom.mat`: enable GPU Instancing** (currently OFF, `m_EnableInstancingVariants: 0`)
 - [ ] **Smoke test** end-to-end: 2H + O → log "Formed Water"; Na + Cl → log "Formed Sodium Chloride"
 
-## Periodic Table UI (atom spawning in VR)
+## Periodic Table UI
 
-- [x] World-space 3D periodic table wall (cubes + TMP labels, periods 1–3 visible, classic shape) — `PeriodicTableWall` builds it procedurally
-- [x] One cube per supported element (18 covered: H, He, Li, Be, B, C, N, O, F, Ne, Na, Mg, Al, Si, P, S, Cl, Ar)
-- [x] Poke / select interaction via XRI's near-far interactor — `ElementSpawnButton` spawns an Atom prefab at the wall's spawn anchor with the chosen ElementSO assigned (cooldown-gated)
+- [x] Build a curved periodic table with 118 clickable cells and element labels.
+- [x] Select elements with the mouse and use the spawn cooldown to prevent duplicate clicks.
 - [ ] "Trash" zone — drop atoms into it to despawn (auto-destroys connected bonds via existing `breakDistance` logic)
 - [ ] Element info card on hover (atomic number, mass, common compounds)
-- [ ] Extend element library further (K, Ca, Fe, Cu, Zn — `PeriodicTableUtils` already maps Z=19–30)
 
 ## Reaction & Molecule Polish
 
@@ -29,11 +27,7 @@ Living list of work remaining. Group order = rough priority. Mark items `[x]` as
   - [ ] Bond snap on break
   - [ ] Reaction chime per ReactionSO (water = soft drip, salt = crystal ting)
   - [ ] Ambient lab background loop (low volume)
-- [ ] **Haptics** — `Simple Haptic Feedback` on:
-  - [ ] Atom grab (light pulse)
-  - [ ] Bond form (medium pulse, both controllers if user holds both atoms)
-  - [ ] Reaction complete (longer pulse)
-- [ ] **Bond order UI** — way to upgrade single→double→triple in VR (button or gesture)
+- [ ] **Bond order UI** for switching between single, double and triple bonds
 - [ ] Visual distinction for bond order (1/2/3 cylinders side-by-side, or thicker)
 - [ ] Add more reactions: CO₂, NH₃, CH₄, O₂, N₂
 - [ ] Reaction "swap" mode — option in ReactionSO to replace constituent atoms with a stable molecule prefab on completion (vs. just visual feedback)
@@ -43,21 +37,17 @@ Living list of work remaining. Group order = rough priority. Mark items `[x]` as
 ## Scenes
 
 - [ ] **MainMenu scene**
-  - [ ] World-space main menu panel: Start, Tutorial, Settings, Quit
-  - [ ] Async scene load with fade transition
+  - [x] Mouse and keyboard menu for entering the lab, reading instructions and quitting
+  - [x] Async scene load with fade transition
   - [ ] Background ambient (microscope hum, soft sci-fi pad)
 - [ ] **MicroWorld scene** — alternate "zoomed in" environment for free-form atom play (vs. structured Laboratory)
 - [ ] **Tutorial flow** in Laboratory: scripted prompts walking the user through grab → bond → form water
 - [ ] Scene manager singleton with async transitions and loading screen
 
-## XR / Quest Polish
+## Desktop polish
 
-- [ ] Confirm Android XR loader (Oculus or OpenXR) is enabled in Editor — Project Settings → XR Plug-in Management → Android tab
-- [ ] **Fixed Foveated Rendering** — verify FFR level High on Quest 2, Dynamic on Quest 3 (OpenXR Meta Quest feature group settings)
-- [ ] **Stereo Rendering Mode** = Multiview / Single Pass Instanced
-- [ ] **Application ID** — change `applicationIdentifier` from template default to `com.halicea.molecularlab`
-- [ ] **Physics fixed timestep** — `0.01111` (1/90) for Quest 3 target
-- [ ] Set GPU/CPU performance levels at startup (`Performance.TrySetPerformanceLevels` or OVRManager)
+- [ ] In-game mouse sensitivity and invert-Y settings
+- [ ] Test pointer capture with a trackpad and a high-DPI mouse in desktop browsers
 - [ ] Lightmap re-bake after final scene layout
 - [ ] Profile draw calls (target < 100), confirm atoms batch via GPU instancing in Frame Debugger
 
@@ -74,7 +64,7 @@ Living list of work remaining. Group order = rough priority. Mark items `[x]` as
 
 - [ ] Move chemistry namespace into its own `MolecularLab.Chemistry.asmdef` for faster iteration compile times
 - [ ] Same for `MolecularLab.Interaction.asmdef`
-- [ ] Pool Bond prefabs (avoid `Instantiate` per bond on Quest)
+- [ ] Pool Bond prefabs
 - [ ] Pool Atom prefabs (when spawner / despawn UX is added)
 - [ ] Replace `FindFirstObjectByType<BondManager>` fallback in `ReactionSystem.OnEnable` with explicit Inspector assignment (or DI bootstrap)
 - [ ] Unit tests for `Molecule.BuildFrom` and `ReactionSO.Matches` (Unity Test Framework, edit mode)
@@ -82,22 +72,19 @@ Living list of work remaining. Group order = rough priority. Mark items `[x]` as
 
 ## Accessibility / Comfort
 
-- [ ] Snap turning on by default (already configured); add option for smooth turn
-- [ ] Comfort vignette on locomotion (XRI Tunneling Vignette)
-- [ ] Left-handed mode (swap dominant hand bindings)
+- [ ] Remappable movement and interaction keys
 - [ ] Subtitle / caption display for any voiceover or sound-cue-driven feedback
 - [ ] Adjustable atom/UI scale for users uncomfortable with the default
 
 ## Build & Release
 
-- [ ] Android build verified on physical Quest 2 (≥ 72 fps) and Quest 3 (≥ 90 fps)
-- [ ] App icon + store presence (Meta Horizon Store metadata, screenshots, description)
-- [ ] Privacy policy URL (required by Meta)
+- [ ] Test native desktop builds on Windows and macOS
+- [ ] Rebuild and verify the Web player in a browser
 - [ ] Versioning + CI build script (optional)
 
 ## Documentation
 
-- [ ] Short user-facing README section: "Controls in VR"
+- [x] Document desktop controls in the README
 - [ ] Thesis writeup material: architecture diagram (Atom ↔ Bond ↔ Molecule ↔ Reaction), screenshots, performance numbers
 - [ ] In-app credits / about panel
 

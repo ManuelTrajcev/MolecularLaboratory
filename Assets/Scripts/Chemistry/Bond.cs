@@ -268,8 +268,12 @@ namespace MolecularLab.Chemistry
 
         private static void SetAtomPosition(Atom atom, Vector3 pos)
         {
+            // Held and staged atoms are positioned by the grab or chamber.
+            if (atom.TryGetComponent<Rigidbody>(out var rb) && rb.isKinematic)
+                return;
+
             atom.transform.position = pos;
-            if (atom.TryGetComponent<Rigidbody>(out var rb))
+            if (rb != null)
             {
                 rb.position = pos;
                 rb.linearVelocity = Vector3.zero;

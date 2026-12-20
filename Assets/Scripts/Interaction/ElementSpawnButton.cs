@@ -1,12 +1,9 @@
 using MolecularLab.Chemistry;
 using MolecularLab.Managers;
 using UnityEngine;
-using UnityEngine.XR.Interaction.Toolkit;
-using UnityEngine.XR.Interaction.Toolkit.Interactables;
 
 namespace MolecularLab.Interaction
 {
-    [RequireComponent(typeof(XRSimpleInteractable))]
     public class ElementSpawnButton : MonoBehaviour
     {
         [SerializeField] private ElementSO element;
@@ -18,7 +15,6 @@ namespace MolecularLab.Interaction
         [SerializeField, Min(0f)] private float spawnForwardOffset = 0.15f;
         [SerializeField] private bool debugLog = false;
 
-        private XRSimpleInteractable _interactable;
         private float _lastSpawnTime = -999f;
 
         public ElementSO Element => element;
@@ -30,36 +26,30 @@ namespace MolecularLab.Interaction
             spawnAnchor = anchor;
         }
 
-        private void Awake()
+        public void Spawn()
         {
-            _interactable = GetComponent<XRSimpleInteractable>();
-            _interactable.selectEntered.AddListener(OnSelected);
-        }
+            if (!isActiveAndEnabled || Time.time - _lastSpawnTime < spawnCooldown)
+                return;
 
-        private void OnDestroy()
-        {
-            if (_interactable != null) _interactable.selectEntered.RemoveListener(OnSelected);
-        }
-
-        private void OnSelected(SelectEnterEventArgs args)
-        {
-            if (Time.time - _lastSpawnTime < spawnCooldown) return;
-            _lastSpawnTime = Time.time;
-            Spawn();
-        }
-
-        private void Spawn()
-        {
             if (element == null || atomPrefab == null)
             {
                 if (debugLog) Debug.LogWarning($"[PT] ElementSpawnButton: недостасуваат refs (element={element}, prefab={atomPrefab})", this);
                 return;
             }
 
+            _lastSpawnTime = Time.time;
             Transform activeSpawnAnchor = GetActiveSpawnAnchor();
             Vector3 pos = activeSpawnAnchor != null
                 ? activeSpawnAnchor.position
                 : transform.position + transform.forward * spawnForwardOffset + Vector3.up * 0.02f;
+
+            SpawnAt(pos);
+        }
+
+        internal Atom SpawnAt(Vector3 pos)
+        {
+            if (!isActiveAndEnabled || element == null || atomPrefab == null)
+                return null;
 
             // Play element chosen teleport sound immediately before heavy instantiation cost to eliminate latency
             if (AudioManager.Instance != null)
@@ -68,9 +58,7 @@ namespace MolecularLab.Interaction
                 AudioManager.Instance.PlayPlaceDown(pos);
             }
 
-            Quaternion rot = Quaternion.identity;
-
-            var go   = Instantiate(atomPrefab, pos, rot);
+            var go   = Instantiate(atomPrefab, pos, Quaternion.identity);
             go.name  = $"Atom_{element.Symbol}";
 
             var atom = go.GetComponent<Atom>();
@@ -84,6 +72,7 @@ namespace MolecularLab.Interaction
             // Rigidbody е веќе конфигуриран во Atom.Awake (useGravity=false, висок drag)
 
             if (debugLog) Debug.Log($"[PT] Spawn-иран {element.Symbol} на {pos}", this);
+            return atom;
         }
 
         private Transform GetActiveSpawnAnchor()

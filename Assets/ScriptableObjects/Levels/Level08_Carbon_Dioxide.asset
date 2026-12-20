@@ -21,4 +21,4 @@ MonoBehaviour:
   - compound: {fileID: 11400000, guid: 3c9f9c41ef1e28649b3eeed40822d572, type: 2}
     count: 1
   stage2: {fileID: 11400000, guid: c8f317d0decd7b549afa199095911b7a, type: 2}
-  nextLevel: {fileID: 0}
+  nextLevel: {fileID: 11400000, guid: 518a10cb0f9d88040a882694b6c5a285, type: 2}

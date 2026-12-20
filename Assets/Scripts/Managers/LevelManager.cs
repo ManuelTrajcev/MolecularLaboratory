@@ -7,7 +7,6 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
-using UnityEngine.XR.Interaction.Toolkit.Interactables;
 
 namespace MolecularLab.Managers
 {
@@ -32,8 +31,6 @@ namespace MolecularLab.Managers
         [Header("Guidance")]
         [SerializeField] private string moleculeReadyMessage = "Pick up the molecule and move it to the reaction chamber";
         [SerializeField] private string atomReadyMessage = "Pick up the atom and move it to the small chamber";
-        [SerializeField] private Vector3 guidancePromptLocalPosition = new Vector3(0f, 0f, 1.1f);
-        [SerializeField] private float guidancePromptScale = 0.0012f;
         [SerializeField] private Color guidancePromptColor = new Color(1f, 0.94f, 0.58f, 0.92f);
         [SerializeField, Min(1f)] private float guidancePromptFontSize = 38f;
         [SerializeField, Min(1f)] private float atomPickHintPromptFontSize = 48f;
@@ -47,27 +44,19 @@ namespace MolecularLab.Managers
         [SerializeField] private Color wrongAtomHintTextColor = Color.white;
         [SerializeField, Min(0.1f)] private float wrongAtomHintDuration = 2.2f;
         [SerializeField] private Color guidanceArrowColor = new Color(1f, 0.85f, 0.05f, 1f);
-        [SerializeField, Min(0.05f)] private float guidanceArrowOrbitRadius = 0.28f;
         [SerializeField, Min(0.05f)] private float guidanceArrowTopHeight = 0.45f;
         [SerializeField, Min(0.05f)] private float guidanceArrowMaxLength = 0.7f;
-        [SerializeField] private Vector2 infoButtonSize = new Vector2(250f, 250f);
         [SerializeField, Min(0f)] private float infoButtonPadding = 18f;
         [SerializeField] private Color infoButtonColor = new Color(0.58f, 0.82f, 1f, 0.5f);
         [SerializeField] private Color infoPromptBackgroundColor = new Color(0.18f, 0.18f, 0.18f, 0.58f);
         [SerializeField] private Color infoPanelColor = new Color(0.06f, 0.08f, 0.12f, 0.94f);
         [SerializeField] private Color infoTextColor = Color.white;
 
-        [Header("XR Movement Bounds")]
-        [SerializeField] private bool clampXrVerticalPosition = true;
-        [SerializeField] private float minXrCameraY = 0.6f;
-        [SerializeField] private float maxXrCameraY = 2.4f;
-        [SerializeField] private Transform xrRigRoot;
-        [SerializeField] private Transform xrCamera;
-
         private LevelSO _current;
         private readonly Dictionary<CompoundSO, int> _built = new Dictionary<CompoundSO, int>();
         private bool _stage1Complete;
         private bool _levelCompleted;
+        private bool _benchActive;
         private Coroutine _completionRoutine;
         private Coroutine _startHintRoutine;
         private Coroutine _wrongAtomHintRoutine;
@@ -85,27 +74,49 @@ namespace MolecularLab.Managers
         private MoleculeTag _guidanceTag;
         private Atom _guidanceAtom;
         private GameObject _guidancePrompt;
-        private GameObject _guidanceInfoButton;
+        private GameObject _guidanceShortcut;
         private RectTransform _guidanceMessageRoot;
         private Image _guidancePromptImage;
         private TextMeshProUGUI _guidanceLabel;
         private RectTransform _guidanceInfoPanelRoot;
-        private TextMeshProUGUI _guidanceInfoPromptLabel;
-        private TextMeshProUGUI _guidanceInfoControlsLabel;
+        private Button _guidanceCloseButton;
         private GameObject _guidanceArrow;
         private LineRenderer _guidanceArrowShaft;
         private Transform _guidanceArrowHead;
         private Material _guidanceArrowMaterial;
-        private InputAction _guidanceInfoAction;
         private ElementSO _lastNeededHintElement;
         private float _lastCorrectAtomSelectionTime;
 
         public LevelSO CurrentLevel => _current;
         public IReadOnlyDictionary<CompoundSO, int> Built => _built;
         public bool Stage1Complete => _stage1Complete;
+        public bool LevelCompleted => _levelCompleted;
+        public event System.Action LevelChanged;
 
-        private const string InfoPromptText = "Press Y to see info";
-        private const string InfoPromptCloseText = "Press Y to close";
+        public bool BenchActive
+        {
+            get => _benchActive;
+            set
+            {
+                if (_benchActive == value)
+                    return;
+
+                _benchActive = value;
+                HideMoleculeGuidance();
+                if (_guidanceInfoPanelRoot != null)
+                    HideGuidanceInfoPanel();
+                if (!value && _current != null)
+                    EnsureGuidancePrompt();
+                if (_guidancePrompt != null)
+                    _guidancePrompt.SetActive(!value);
+                if (ui != null && _current != null)
+                    ui.SetLevel(value ? null : _current, _built, _stage1Complete);
+            }
+        }
+
+        public Button GuidanceCloseButton => _guidanceCloseButton != null && _guidanceCloseButton.isActiveAndEnabled
+            ? _guidanceCloseButton
+            : null;
 
         private enum GuidanceMode
         {
@@ -119,10 +130,8 @@ namespace MolecularLab.Managers
 
         private void Awake()
         {
-            MigrateGuidanceDefaults();
             if (Instance != null && Instance != this) { Destroy(this); return; }
             Instance = this;
-            EnsureGuidanceInfoAction();
         }
 
         private void Start()
@@ -148,7 +157,9 @@ namespace MolecularLab.Managers
             if (ui != null)
                 ui.SetResetAction(ResetCurrentLevel);
 
-            if (startingLevel != null) SetLevel(startingLevel);
+            var initialLevel = LevelProgress.ConsumeSelection(startingLevel);
+            if (initialLevel != null)
+                SetLevel(initialLevel);
             ShowStartHint();
         }
 
@@ -167,82 +178,21 @@ namespace MolecularLab.Managers
                 smallChamber.MoleculeBuilt -= OnSmallChamberMoleculeBuilt;
                 smallChamber.AtomRejected -= OnSmallChamberAtomRejected;
             }
-            if (_guidanceInfoAction != null)
-            {
-                _guidanceInfoAction.Disable();
-                _guidanceInfoAction.Dispose();
-                _guidanceInfoAction = null;
-            }
+            if (_guidancePrompt != null)
+                Destroy(_guidancePrompt);
             if (Instance == this) Instance = null;
         }
 
         private void LateUpdate()
         {
-            if (Keyboard.current != null && Keyboard.current.nKey.wasPressedThisFrame)
-                AdvanceToNextLevelForTesting();
+            if (BenchActive)
+                return;
 
-            UpdateGuidanceInfoInput();
+            if (Application.isFocused && Keyboard.current?.yKey.wasPressedThisFrame == true && !IsAnyAtomHeld())
+                ToggleGuidanceInfoPanel();
+
             UpdateAtomPickHintTimer();
             UpdateGuidanceArrow();
-            ClampXrCameraVerticalPosition();
-        }
-
-        private void ClampXrCameraVerticalPosition()
-        {
-            if (!clampXrVerticalPosition || LaboratoryInstructionContent.IsMouseControlCameraActive())
-                return;
-
-            Transform cameraTransform = ResolveXrCamera();
-            Transform rigRoot = ResolveXrRigRoot(cameraTransform);
-            if (cameraTransform == null || rigRoot == null)
-                return;
-
-            float minY = Mathf.Min(minXrCameraY, maxXrCameraY);
-            float maxY = Mathf.Max(minXrCameraY, maxXrCameraY);
-            float clampedCameraY = Mathf.Clamp(cameraTransform.position.y, minY, maxY);
-            float correction = clampedCameraY - cameraTransform.position.y;
-            if (Mathf.Approximately(correction, 0f))
-                return;
-
-            Vector3 rigPosition = rigRoot.position;
-            rigPosition.y += correction;
-            rigRoot.position = rigPosition;
-        }
-
-        private Transform ResolveXrCamera()
-        {
-            if (xrCamera != null && xrCamera.gameObject.activeInHierarchy)
-                return xrCamera;
-
-            Camera mainCamera = Camera.main;
-            if (mainCamera == null || mainCamera.GetComponent<MouseControlCamera>() != null)
-                return null;
-
-            xrCamera = mainCamera.transform;
-            return xrCamera;
-        }
-
-        private Transform ResolveXrRigRoot(Transform cameraTransform)
-        {
-            if (xrRigRoot != null && xrRigRoot.gameObject.activeInHierarchy)
-                return xrRigRoot;
-            if (cameraTransform == null)
-                return null;
-
-            Transform current = cameraTransform;
-            while (current != null)
-            {
-                if (current.name.Contains("XR Origin"))
-                {
-                    xrRigRoot = current;
-                    return xrRigRoot;
-                }
-
-                current = current.parent;
-            }
-
-            xrRigRoot = cameraTransform.root;
-            return xrRigRoot;
         }
 
         public void SetLevel(LevelSO level)
@@ -273,11 +223,12 @@ namespace MolecularLab.Managers
             if (ui != null)
             {
                 ui.SetResetAction(ResetCurrentLevel);
-                ui.SetLevel(level, _built, _stage1Complete);
+                ui.SetLevel(BenchActive ? null : level, _built, _stage1Complete);
             }
             if (chamber != null) chamber.SetRecipe(level != null ? level.Stage2 : null, armed: false);
             UpdateSmallChamberTarget();
             if (debugLog) Debug.Log($"[Level] Set: {level?.Title}");
+            LevelChanged?.Invoke();
         }
 
         private void Refresh()
@@ -291,7 +242,7 @@ namespace MolecularLab.Managers
             if (_stage1Complete != wasComplete && chamber != null)
                 chamber.SetArmed(_stage1Complete);
 
-            if (ui != null) ui.UpdateStage1(_built, _stage1Complete);
+            if (ui != null && !BenchActive) ui.UpdateStage1(_built, _stage1Complete);
             UpdateSmallChamberTarget();
             if (debugLog) Debug.Log($"[Level] Stage1 complete={_stage1Complete}");
         }
@@ -334,9 +285,15 @@ namespace MolecularLab.Managers
 
         private void OnRecipeReacted(ReactionRecipeSO recipe)
         {
-            if (_current == null || _current.Stage2 != recipe) return;
+            if (_current == null || _levelCompleted || recipe == null || _current.Stage2 != recipe)
+                return;
+
             _levelCompleted = true;
+            LevelProgress.RecordCompletion(_current);
             if (debugLog) Debug.Log($"[Level] Completed: {_current.Title}");
+            if (BenchActive)
+                return;
+
             if (_completionRoutine != null)
                 StopCoroutine(_completionRoutine);
             _completionRoutine = StartCoroutine(CompleteAndPromptNext());
@@ -356,20 +313,11 @@ namespace MolecularLab.Managers
             _completionRoutine = null;
         }
 
-        private void AdvanceToNextLevel()
+        public void AdvanceToNextLevel()
         {
             if (_current == null) return;
             ClearRuntimeChemistry();
-            SetLevel(_current.NextLevel);
-        }
-
-        private void AdvanceToNextLevelForTesting()
-        {
-            if (_current == null || _current.NextLevel == null)
-                return;
-
-            ClearRuntimeChemistry();
-            SetLevel(_current.NextLevel);
+            SetLevel(_current.NextLevel ?? startingLevel);
         }
 
         private void RetryAllLevels()
@@ -419,7 +367,10 @@ namespace MolecularLab.Managers
             foreach (var root in atomRoots)
             {
                 if (root != null)
+                {
+                    root.SetActive(false);
                     Destroy(root);
+                }
             }
 
             _built.Clear();
@@ -437,12 +388,15 @@ namespace MolecularLab.Managers
 
         private void OnMoleculeRejected(string message)
         {
-            if (ui != null)
+            if (ui != null && !BenchActive)
                 ui.ShowStatus(message, new Color(1f, 0.45f, 0.45f, 1f), 2.2f);
         }
 
         private void OnSmallChamberAtomRejected(string message, Atom atom)
         {
+            if (BenchActive)
+                return;
+
             ShowWrongAtomHint();
             if (ui != null)
                 ui.ShowStatus(wrongAtomHintMessage, new Color(1f, 0.45f, 0.45f, 1f), wrongAtomHintDuration);
@@ -461,7 +415,7 @@ namespace MolecularLab.Managers
 
         public void OnAtomSpawned(Atom atom)
         {
-            if (atom == null || atom.Element == null || smallChamber == null || _levelCompleted)
+            if (BenchActive || atom == null || atom.Element == null || smallChamber == null || _levelCompleted)
                 return;
 
             if (smallChamber.IsElementNeeded(atom.Element))
@@ -539,14 +493,14 @@ namespace MolecularLab.Managers
             foreach (var kv in _built)
                 progress[kv.Key] = kv.Value;
 
-            if (identifier == null)
+            if (BenchActive || identifier == null)
                 return progress;
 
             var activeTags = identifier.ActiveTags;
             for (int i = 0; i < activeTags.Count; i++)
             {
                 var tag = activeTags[i];
-                if (tag == null || tag.Owner == null || tag.Compound == null)
+                if (tag == null || tag.Owner == null || !tag.Owner.gameObject.activeInHierarchy || tag.Compound == null)
                     continue;
 
                 if (chamber != null && chamber.IsAtomStaged(tag.Owner))
@@ -577,6 +531,9 @@ namespace MolecularLab.Managers
 
         private void ShowMoleculeGuidance(MoleculeTag tag)
         {
+            if (BenchActive)
+                return;
+
             _guidanceMode = GuidanceMode.MoleculeToBigChamber;
             _guidanceTag = tag;
             _guidanceAtom = null;
@@ -625,60 +582,52 @@ namespace MolecularLab.Managers
             if (_guidancePrompt != null)
                 return;
 
-            var cameraTransform = Camera.main != null ? Camera.main.transform : transform;
-            _guidancePrompt = new GameObject("MoleculeGuidancePrompt", typeof(RectTransform), typeof(Canvas));
-            _guidancePrompt.transform.SetParent(cameraTransform, false);
-            _guidancePrompt.transform.localRotation = Quaternion.identity;
-            _guidancePrompt.transform.localScale = Vector3.one * guidancePromptScale;
-
+            _guidancePrompt = new GameObject("LaboratoryGuidance", typeof(RectTransform), typeof(Canvas),
+                typeof(CanvasScaler), typeof(GraphicRaycaster));
             var canvas = _guidancePrompt.GetComponent<Canvas>();
-            canvas.renderMode = RenderMode.WorldSpace;
-            canvas.worldCamera = Camera.main;
-            canvas.overrideSorting = true;
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             canvas.sortingOrder = 250;
 
+            var scaler = _guidancePrompt.GetComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1280f, 720f);
+            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
+
             var root = _guidancePrompt.GetComponent<RectTransform>();
-            root.sizeDelta = new Vector2(760f, 110f);
-            PositionGuidancePromptTopCenter(root);
+            var message = new GameObject("Message", typeof(RectTransform), typeof(Image));
+            _guidanceMessageRoot = message.GetComponent<RectTransform>();
+            PlaceGuidanceRect(_guidanceMessageRoot, root, new Vector2(0.5f, 1f),
+                new Vector2(0f, -60f), new Vector2(760f, 84f));
 
-            var messageRoot = new GameObject("Message", typeof(RectTransform));
-            messageRoot.transform.SetParent(_guidancePrompt.transform, false);
-            _guidanceMessageRoot = messageRoot.GetComponent<RectTransform>();
-            _guidanceMessageRoot.anchorMin = Vector2.zero;
-            _guidanceMessageRoot.anchorMax = Vector2.one;
-            _guidanceMessageRoot.offsetMin = Vector2.zero;
-            _guidanceMessageRoot.offsetMax = Vector2.zero;
+            _guidancePromptImage = message.GetComponent<Image>();
+            _guidancePromptImage.color = guidancePromptColor;
+            _guidancePromptImage.raycastTarget = false;
+            _guidanceLabel = SpawnGuidanceText("Label", string.Empty, _guidanceMessageRoot, Vector2.zero,
+                new Vector2(704f, 68f), guidancePromptFontSize, Color.black, TextAlignmentOptions.Center);
+            _guidanceLabel.enableAutoSizing = true;
+            _guidanceLabel.fontSizeMin = 20f;
+            message.SetActive(false);
 
-            var background = new GameObject("Background", typeof(RectTransform), typeof(Image));
-            background.transform.SetParent(_guidanceMessageRoot, false);
-            var bgRt = background.GetComponent<RectTransform>();
-            bgRt.anchorMin = Vector2.zero;
-            bgRt.anchorMax = Vector2.one;
-            bgRt.offsetMin = Vector2.zero;
-            bgRt.offsetMax = Vector2.zero;
-            var image = background.GetComponent<Image>();
-            _guidancePromptImage = image;
-            image.color = guidancePromptColor;
-            image.raycastTarget = false;
+            _guidanceShortcut = new GameObject("HelpShortcut", typeof(RectTransform), typeof(Image));
+            var shortcutRoot = _guidanceShortcut.GetComponent<RectTransform>();
+            var shortcutSize = new Vector2(200f, 40f);
+            PlaceGuidanceRect(shortcutRoot, root, new Vector2(0.5f, 0f),
+                new Vector2(0f, infoButtonPadding + shortcutSize.y * 0.5f), shortcutSize);
+            var shortcutImage = _guidanceShortcut.GetComponent<Image>();
+            shortcutImage.color = infoPromptBackgroundColor;
+            shortcutImage.raycastTarget = false;
+            SpawnGuidanceText("Label", "Press Y for help", shortcutRoot, Vector2.zero, shortcutSize,
+                20f, infoTextColor, TextAlignmentOptions.Center);
+        }
 
-            var label = new GameObject("Label", typeof(RectTransform), typeof(TextMeshProUGUI));
-            label.transform.SetParent(background.transform, false);
-            var labelRt = label.GetComponent<RectTransform>();
-            labelRt.anchorMin = Vector2.zero;
-            labelRt.anchorMax = Vector2.one;
-            labelRt.offsetMin = new Vector2(28f, 12f);
-            labelRt.offsetMax = new Vector2(-28f, -12f);
-
-            var tmp = label.GetComponent<TextMeshProUGUI>();
-            _guidanceLabel = tmp;
-            tmp.text = moleculeReadyMessage;
-            tmp.color = Color.black;
-            tmp.fontSize = guidancePromptFontSize;
-            tmp.fontStyle = FontStyles.Bold;
-            tmp.alignment = TextAlignmentOptions.Center;
-            tmp.raycastTarget = false;
-
-            SpawnGuidanceInfoPrompt();
+        private static void PlaceGuidanceRect(RectTransform rect, RectTransform parent, Vector2 anchor,
+                                               Vector2 position, Vector2 size)
+        {
+            rect.SetParent(parent, false);
+            rect.anchorMin = anchor;
+            rect.anchorMax = anchor;
+            rect.anchoredPosition = position;
+            rect.sizeDelta = size;
         }
 
         private void SetGuidancePrompt(string message, Color backgroundColor, float fontSize)
@@ -692,6 +641,8 @@ namespace MolecularLab.Managers
             {
                 _guidanceLabel.text = message;
                 _guidanceLabel.fontSize = fontSize;
+                _guidanceLabel.fontSizeMin = Mathf.Min(20f, fontSize);
+                _guidanceLabel.fontSizeMax = fontSize;
                 _guidanceLabel.color = textColor;
             }
 
@@ -702,148 +653,18 @@ namespace MolecularLab.Managers
                 _guidanceMessageRoot.gameObject.SetActive(true);
         }
 
-        private void SpawnGuidanceInfoPrompt()
-        {
-            if (_guidanceInfoButton != null)
-                return;
-
-            Camera cam = Camera.main;
-            Transform parent = cam != null ? cam.transform : transform;
-
-            // Dedicated world-space canvas so the prompt can live in a display corner,
-            // independent of the top-centre guidance prompt.
-            _guidanceInfoButton = new GameObject("MoleculeInfoPrompt", typeof(RectTransform), typeof(Canvas));
-            _guidanceInfoButton.transform.SetParent(parent, false);
-            _guidanceInfoButton.transform.localRotation = Quaternion.identity;
-            _guidanceInfoButton.transform.localScale = Vector3.one * guidancePromptScale;
-
-            var canvas = _guidanceInfoButton.GetComponent<Canvas>();
-            canvas.renderMode = RenderMode.WorldSpace;
-            canvas.worldCamera = cam;
-            canvas.overrideSorting = true;
-            canvas.sortingOrder = 251;
-
-            var canvasRt = _guidanceInfoButton.GetComponent<RectTransform>();
-            Vector2 promptSize = new Vector2(350f, 100f);
-            canvasRt.sizeDelta = promptSize;
-
-            var background = new GameObject("InfoPromptBackground", typeof(RectTransform), typeof(Image));
-            background.transform.SetParent(canvasRt, false);
-            var bgRt = background.GetComponent<RectTransform>();
-            bgRt.anchorMin = Vector2.zero;
-            bgRt.anchorMax = Vector2.one;
-            bgRt.offsetMin = Vector2.zero;
-            bgRt.offsetMax = Vector2.zero;
-
-            var bgImage = background.GetComponent<Image>();
-            bgImage.color = infoPromptBackgroundColor;
-            bgImage.raycastTarget = false;
-
-            _guidanceInfoPromptLabel = SpawnGuidanceText("InfoPromptText", InfoPromptText, bgRt, Vector2.zero,
-                promptSize, Mathf.Max(30f, promptSize.y * 0.22f), infoTextColor, TextAlignmentOptions.MidlineGeoAligned);
-            if (_guidanceInfoPromptLabel != null)
-            {
-                RectTransform labelRt = _guidanceInfoPromptLabel.rectTransform;
-                labelRt.anchorMin = Vector2.zero;
-                labelRt.anchorMax = Vector2.one;
-                labelRt.offsetMin = Vector2.zero;
-                labelRt.offsetMax = Vector2.zero;
-                _guidanceInfoPromptLabel.fontStyle = FontStyles.Bold;
-                _guidanceInfoPromptLabel.overflowMode = TextOverflowModes.Overflow;
-                _guidanceInfoPromptLabel.textWrappingMode = TextWrappingModes.NoWrap;
-            }
-
-            PositionGuidanceInfoPromptBottomCenter(cam);
-        }
-
-        private void PositionGuidanceInfoPromptBottomCenter(Camera cam)
-        {
-            if (_guidanceInfoButton == null)
-                return;
-
-            float z = Mathf.Max(0.1f, guidancePromptLocalPosition.z);
-            if (cam == null)
-            {
-                _guidanceInfoButton.transform.localPosition = new Vector3(0f, 0f, z);
-                return;
-            }
-
-            // Half-extents of the view frustum at distance z, then inset the prompt + its margin.
-            float halfHeight = Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad) * z;
-            float halfWidth = halfHeight * cam.aspect;
-            var rt = _guidanceInfoButton.GetComponent<RectTransform>();
-            Vector2 size = rt != null ? rt.sizeDelta : infoButtonSize;
-            float halfHeightUi = size.y * 0.5f * guidancePromptScale;
-            float margin = infoButtonPadding * guidancePromptScale;
-
-            float x = 0f;
-            float y = -halfHeight + halfHeightUi + margin;
-            _guidanceInfoButton.transform.localPosition = new Vector3(x, y, z);
-        }
-
-        private Button SpawnGuidanceButton(string objectName, string label, RectTransform parent, Vector2 anchoredPos,
-                                           Vector2 size, System.Action onClick, Color fillColor, float fontSize)
-        {
-            var go = new GameObject(objectName, typeof(RectTransform), typeof(Image), typeof(Button));
-            go.transform.SetParent(parent, false);
-
-            var rt = go.GetComponent<RectTransform>();
-            rt.anchorMin = new Vector2(0.5f, 0.5f);
-            rt.anchorMax = new Vector2(0.5f, 0.5f);
-            rt.pivot = new Vector2(0.5f, 0.5f);
-            rt.anchoredPosition = anchoredPos;
-            rt.sizeDelta = size;
-
-            var image = go.GetComponent<Image>();
-            image.color = fillColor;
-            image.raycastTarget = false;
-
-            var button = go.GetComponent<Button>();
-            if (onClick != null)
-                button.onClick.AddListener(() => onClick());
-
-            var collider = go.AddComponent<BoxCollider>();
-            collider.center = Vector3.zero;
-            collider.size = new Vector3(size.x, size.y, 24f);
-
-            var interactable = go.AddComponent<XRSimpleInteractable>();
-            interactable.selectEntered.AddListener(_ => button.onClick.Invoke());
-
-            var labelTmp = SpawnGuidanceText("Label", label, rt, Vector2.zero, size, fontSize, Color.black, TextAlignmentOptions.Center);
-            if (labelTmp != null)
-            {
-                labelTmp.rectTransform.anchorMin = Vector2.zero;
-                labelTmp.rectTransform.anchorMax = Vector2.one;
-                labelTmp.rectTransform.offsetMin = Vector2.zero;
-                labelTmp.rectTransform.offsetMax = Vector2.zero;
-                labelTmp.fontStyle = FontStyles.Bold;
-            }
-
-            return button;
-        }
-
-        private TextMeshProUGUI SpawnGuidanceText(string objectName, string text, RectTransform parent,
-                                                  Vector2 anchoredPos, Vector2 size, float fontSize,
-                                                  Color color, TextAlignmentOptions alignment)
+        private static TextMeshProUGUI SpawnGuidanceText(string objectName, string text, RectTransform parent,
+                                                         Vector2 position, Vector2 size, float fontSize,
+                                                         Color color, TextAlignmentOptions alignment)
         {
             var go = new GameObject(objectName, typeof(RectTransform), typeof(TextMeshProUGUI));
-            go.transform.SetParent(parent, false);
-
-            var rt = go.GetComponent<RectTransform>();
-            rt.anchorMin = new Vector2(0.5f, 0.5f);
-            rt.anchorMax = new Vector2(0.5f, 0.5f);
-            rt.pivot = new Vector2(0.5f, 0.5f);
-            rt.anchoredPosition = anchoredPos;
-            rt.sizeDelta = size;
-
             var tmp = go.GetComponent<TextMeshProUGUI>();
+            PlaceGuidanceRect(tmp.rectTransform, parent, new Vector2(0.5f, 0.5f), position, size);
             tmp.text = text;
             tmp.color = color;
             tmp.fontSize = fontSize;
-            tmp.fontStyle = FontStyles.Bold;
             tmp.alignment = alignment;
             tmp.textWrappingMode = TextWrappingModes.Normal;
-            tmp.overflowMode = TextOverflowModes.Truncate;
             tmp.raycastTarget = false;
             return tmp;
         }
@@ -851,67 +672,63 @@ namespace MolecularLab.Managers
         private void ShowGuidanceInfoPanel()
         {
             EnsureGuidancePrompt();
+            if (_guidanceInfoPanelRoot == null)
+                BuildGuidanceInfoPanel();
 
-            if (_guidanceInfoPanelRoot != null)
-            {
-                _guidanceInfoPanelRoot.gameObject.SetActive(true);
-                UpdateGuidanceInfoControlsText();
-                UpdateGuidanceInfoPromptText();
-                return;
-            }
+            _guidanceInfoPanelRoot.gameObject.SetActive(true);
+            _guidanceShortcut.SetActive(false);
+        }
 
-            var root = _guidancePrompt != null ? _guidancePrompt.GetComponent<RectTransform>() : null;
-            if (root == null)
-                return;
+        private void BuildGuidanceInfoPanel()
+        {
+            var overlay = new GameObject("HelpOverlay", typeof(RectTransform), typeof(Image));
+            _guidanceInfoPanelRoot = overlay.GetComponent<RectTransform>();
+            _guidanceInfoPanelRoot.SetParent(_guidancePrompt.transform, false);
+            _guidanceInfoPanelRoot.anchorMin = Vector2.zero;
+            _guidanceInfoPanelRoot.anchorMax = Vector2.one;
+            _guidanceInfoPanelRoot.offsetMin = Vector2.zero;
+            _guidanceInfoPanelRoot.offsetMax = Vector2.zero;
+            overlay.GetComponent<Image>().color = new Color(0f, 0f, 0f, 0.68f);
 
-            Vector2 panelSize = new Vector2(1700f, 700f);
-            var go = new GameObject("InfoPanel", typeof(RectTransform), typeof(Image));
-            go.transform.SetParent(root, false);
-            _guidanceInfoPanelRoot = go.GetComponent<RectTransform>();
-            _guidanceInfoPanelRoot.anchorMin = new Vector2(0.5f, 0.5f);
-            _guidanceInfoPanelRoot.anchorMax = new Vector2(0.5f, 0.5f);
-            _guidanceInfoPanelRoot.pivot = new Vector2(0.5f, 1f);
-            // Sit below the top hint prompt without dropping too far.
-            _guidanceInfoPanelRoot.anchoredPosition = new Vector2(0f, -120f);
-            _guidanceInfoPanelRoot.sizeDelta = panelSize;
+            var panel = new GameObject("HelpPanel", typeof(RectTransform), typeof(Image));
+            var panelRoot = panel.GetComponent<RectTransform>();
+            var center = new Vector2(0.5f, 0.5f);
+            PlaceGuidanceRect(panelRoot, _guidanceInfoPanelRoot, center, Vector2.zero, new Vector2(1120f, 592f));
+            panel.GetComponent<Image>().color = infoPanelColor;
 
-            var image = go.GetComponent<Image>();
-            image.color = infoPanelColor;
-            image.raycastTarget = false;
+            var title = SpawnGuidanceText("Title", "Instructions", panelRoot, new Vector2(0f, 244f),
+                new Vector2(1040f, 48f), 38f, infoTextColor, TextAlignmentOptions.Center);
+            title.fontStyle = FontStyles.Bold;
 
-            const float panelTextSize = 24f;
-            float halfH = panelSize.y * 0.5f;
-            float halfW = panelSize.x * 0.5f;
+            SpawnGuidanceText("Welcome", LaboratoryInstructionContent.WelcomeText, panelRoot,
+                new Vector2(0f, 200f), new Vector2(1040f, 32f), 22f, infoTextColor, TextAlignmentOptions.Center);
 
-            // Title + welcome subtitle, centred at the top.
-            SpawnGuidanceText("InfoTitle", "Instructions", _guidanceInfoPanelRoot,
-                new Vector2(0f, halfH - 50f), new Vector2(panelSize.x - 180f, 56f),
-                panelTextSize * 1.5f, infoTextColor, TextAlignmentOptions.Center);
+            var columnSize = new Vector2(486f, 366f);
+            var gameplay = SpawnGuidanceText("Gameplay", LaboratoryInstructionContent.GameplayText, panelRoot,
+                new Vector2(-264f, -8f), columnSize, 22f, infoTextColor, TextAlignmentOptions.TopLeft);
+            var controls = SpawnGuidanceText("Controls", LaboratoryInstructionContent.GetActiveControlsText(), panelRoot,
+                new Vector2(264f, -8f), columnSize, 22f, infoTextColor, TextAlignmentOptions.TopLeft);
+            gameplay.enableAutoSizing = controls.enableAutoSizing = true;
+            gameplay.fontSizeMin = controls.fontSizeMin = 16f;
+            gameplay.fontSizeMax = controls.fontSizeMax = 22f;
 
-            SpawnGuidanceText("InfoWelcome", LaboratoryInstructionContent.WelcomeText, _guidanceInfoPanelRoot,
-                new Vector2(0f, halfH - 104f), new Vector2(panelSize.x - 180f, 48f),
-                panelTextSize, infoTextColor, TextAlignmentOptions.Center);
-
-            // Two columns: Gameplay (left), Controls (right).
-            float columnWidth = halfW - 120f;
-            float columnX = panelSize.x * 0.25f;
-            Vector2 columnSize = new Vector2(columnWidth, panelSize.y - 220f);
-            float columnY = -10f;
-
-            SpawnGuidanceText("InfoGameplay", LaboratoryInstructionContent.GameplayText, _guidanceInfoPanelRoot,
-                new Vector2(-columnX, columnY), columnSize,
-                panelTextSize, infoTextColor, TextAlignmentOptions.TopLeft);
-
-            _guidanceInfoControlsLabel = SpawnGuidanceText("InfoControls", GetActiveInfoControlsText(), _guidanceInfoPanelRoot,
-                new Vector2(columnX, columnY), columnSize,
-                panelTextSize, infoTextColor, TextAlignmentOptions.TopLeft);
-
-            UpdateGuidanceInfoPromptText();
+            var close = new GameObject("CloseHelp", typeof(RectTransform), typeof(Image), typeof(Button));
+            var closeRoot = close.GetComponent<RectTransform>();
+            var closeSize = new Vector2(152f, 44f);
+            PlaceGuidanceRect(closeRoot, panelRoot, center, new Vector2(0f, -246f), closeSize);
+            var closeImage = close.GetComponent<Image>();
+            closeImage.color = infoButtonColor;
+            _guidanceCloseButton = close.GetComponent<Button>();
+            _guidanceCloseButton.targetGraphic = closeImage;
+            _guidanceCloseButton.onClick.AddListener(HideGuidanceInfoPanel);
+            var label = SpawnGuidanceText("Label", "Close (Y)", closeRoot, Vector2.zero,
+                closeSize, 22f, Color.black, TextAlignmentOptions.Center);
+            label.fontStyle = FontStyles.Bold;
         }
 
         private void ToggleGuidanceInfoPanel()
         {
-            if (_guidanceInfoPanelRoot != null && _guidanceInfoPanelRoot.gameObject.activeSelf)
+            if (GuidanceCloseButton != null)
                 HideGuidanceInfoPanel();
             else
                 ShowGuidanceInfoPanel();
@@ -919,75 +736,8 @@ namespace MolecularLab.Managers
 
         private void HideGuidanceInfoPanel()
         {
-            if (_guidanceInfoPanelRoot != null)
-                _guidanceInfoPanelRoot.gameObject.SetActive(false);
-            UpdateGuidanceInfoPromptText();
-        }
-
-        private void UpdateGuidanceInfoPromptText()
-        {
-            if (_guidanceInfoPromptLabel == null)
-                return;
-
-            bool infoPanelShown = _guidanceInfoPanelRoot != null && _guidanceInfoPanelRoot.gameObject.activeSelf;
-            _guidanceInfoPromptLabel.text = infoPanelShown ? InfoPromptCloseText : InfoPromptText;
-        }
-
-        private void UpdateGuidanceInfoControlsText()
-        {
-            if (_guidanceInfoControlsLabel == null)
-                return;
-
-            _guidanceInfoControlsLabel.text = GetActiveInfoControlsText();
-        }
-
-        private string GetActiveInfoControlsText()
-        {
-            return LaboratoryInstructionContent.GetActiveControlsText();
-        }
-
-        private void EnsureGuidanceInfoAction()
-        {
-            if (_guidanceInfoAction != null)
-                return;
-
-            _guidanceInfoAction = new InputAction("Toggle Guidance Info", InputActionType.Button);
-            _guidanceInfoAction.AddBinding("<XRController>{LeftHand}/secondaryButton");
-            _guidanceInfoAction.Enable();
-        }
-
-        private void UpdateGuidanceInfoInput()
-        {
-            EnsureGuidanceInfoAction();
-            if ((_guidanceInfoAction != null && _guidanceInfoAction.WasPressedThisFrame()) || WasSimulatorInfoKeyPressed())
-                ToggleGuidanceInfoPanel();
-        }
-
-        private static bool WasSimulatorInfoKeyPressed()
-        {
-            var keyboard = Keyboard.current;
-            return keyboard != null
-                && (keyboard.yKey.wasPressedThisFrame
-                    || (keyboard.leftShiftKey.isPressed
-                        && (keyboard.digit2Key.wasPressedThisFrame || keyboard.numpad2Key.wasPressedThisFrame)));
-        }
-
-        private void PositionGuidancePromptTopCenter(RectTransform promptRoot)
-        {
-            if (promptRoot == null)
-                return;
-
-            Camera cam = Camera.main;
-            float z = Mathf.Max(0.1f, guidancePromptLocalPosition.z);
-            if (cam == null)
-            {
-                _guidancePrompt.transform.localPosition = new Vector3(0f, guidancePromptLocalPosition.y, z);
-                return;
-            }
-
-            float topY = Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad) * z;
-            float halfPromptHeight = promptRoot.sizeDelta.y * guidancePromptScale * 0.5f;
-            _guidancePrompt.transform.localPosition = new Vector3(0f, topY - halfPromptHeight, z);
+            _guidanceInfoPanelRoot.gameObject.SetActive(false);
+            _guidanceShortcut.SetActive(true);
         }
 
         private void EnsureGuidanceArrow()
@@ -1154,7 +904,7 @@ namespace MolecularLab.Managers
 
         private void ShowStartHint()
         {
-            if (string.IsNullOrWhiteSpace(startHintMessage) || startHintDuration <= 0f)
+            if (BenchActive || string.IsNullOrWhiteSpace(startHintMessage) || startHintDuration <= 0f)
                 return;
 
             if (_startHintRoutine != null)
@@ -1222,7 +972,7 @@ namespace MolecularLab.Managers
                 _wrongAtomHintPreviousMessageVisible = _guidanceMessageRoot != null && _guidanceMessageRoot.gameObject.activeSelf;
                 _wrongAtomHintPreviousArrowVisible = _guidanceArrow != null && _guidanceArrow.activeSelf;
                 _wrongAtomHintPreviousMessage = _guidanceLabel != null ? _guidanceLabel.text : string.Empty;
-                _wrongAtomHintPreviousFontSize = _guidanceLabel != null ? _guidanceLabel.fontSize : guidancePromptFontSize;
+                _wrongAtomHintPreviousFontSize = _guidanceLabel != null ? _guidanceLabel.fontSizeMax : guidancePromptFontSize;
                 _wrongAtomHintPreviousBackgroundColor = _guidancePromptImage != null ? _guidancePromptImage.color : guidancePromptColor;
                 _wrongAtomHintPreviousTextColor = _guidanceLabel != null ? _guidanceLabel.color : Color.black;
                 _hasWrongAtomHintSnapshot = true;
@@ -1292,13 +1042,20 @@ namespace MolecularLab.Managers
             }
         }
 
+        private static bool IsAnyAtomHeld()
+        {
+            foreach (var atom in Atom.AllAtoms)
+            {
+                if (IsAtomBeingHeld(atom))
+                    return true;
+            }
+
+            return false;
+        }
+
         private static bool IsAtomBeingHeld(Atom atom)
         {
-            if (atom == null)
-                return false;
-
-            var grab = atom.GetComponent<XRGrabInteractable>();
-            return grab != null && grab.isSelected;
+            return atom != null && atom.TryGetComponent<AtomGrabSensor>(out var sensor) && sensor.IsHeld;
         }
 
         private static bool IsMoleculeBeingHeld(Atom seed)
@@ -1309,16 +1066,7 @@ namespace MolecularLab.Managers
             var snap = Molecule.BuildFrom(seed);
             for (int i = 0; i < snap.Atoms.Count; i++)
             {
-                var atom = snap.Atoms[i];
-                if (atom == null)
-                    continue;
-
-                var sensor = atom.GetComponent<AtomGrabSensor>();
-                if (sensor != null && sensor.IsDraggingWholeMolecule)
-                    return true;
-
-                var grab = atom.GetComponent<XRGrabInteractable>();
-                if (grab != null && grab.isSelected)
+                if (IsAtomBeingHeld(snap.Atoms[i]))
                     return true;
             }
 
@@ -1398,12 +1146,6 @@ namespace MolecularLab.Managers
             mesh.triangles = triangles;
             mesh.RecalculateNormals();
             return mesh;
-        }
-
-        private void MigrateGuidanceDefaults()
-        {
-            if (guidancePromptLocalPosition == new Vector3(0.42f, 0.32f, 1.1f))
-                guidancePromptLocalPosition = new Vector3(0f, 0f, 1.1f);
         }
     }
 }

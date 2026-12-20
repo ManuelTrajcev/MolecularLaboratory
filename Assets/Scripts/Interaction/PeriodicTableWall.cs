@@ -2,7 +2,6 @@ using System.Collections.Generic;
 using MolecularLab.Chemistry;
 using TMPro;
 using UnityEngine;
-using UnityEngine.XR.Interaction.Toolkit.Interactables;
 
 namespace MolecularLab.Interaction
 {
@@ -113,7 +112,6 @@ namespace MolecularLab.Interaction
                 cube.transform.localScale = new Vector3(cellSize.x, cellSize.y, cubeDepth);
                 SetMprColor(cube, el.CpkColor);
 
-                cube.AddComponent<XRSimpleInteractable>();
                 var button = cube.AddComponent<ElementSpawnButton>();
                 button.Configure(el, atomPrefab, spawnAnchor);
 

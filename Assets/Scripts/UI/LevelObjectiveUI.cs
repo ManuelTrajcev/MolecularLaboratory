@@ -6,9 +6,6 @@ using MolecularLab.Managers;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
-using UnityEngine.XR;
-using UnityEngine.XR.Interaction.Toolkit.Interactables;
-using UnityEngine.XR.Interaction.Toolkit.UI;
 
 namespace MolecularLab.UI
 {
@@ -24,18 +21,10 @@ namespace MolecularLab.UI
     {
         [Header("Canvas Layout")]
         [SerializeField] private Vector2 panelSize = new Vector2(520f, 360f);
-        [SerializeField] private Vector2 anchoredPosition = new Vector2(-30f, -30f);
         [SerializeField] private float padding = 24f;
         [SerializeField] private float rowHeight = 48f;
 
-        [Header("VR Layout")]
-        [SerializeField] private bool useWorldSpaceCanvasInXR = true;
-        [SerializeField] private Vector3 vrPanelLocalPosition = new Vector3(0.28f, 0.12f, 0.8f);
-        [SerializeField] private Vector3 vrPanelLocalEuler = new Vector3(0f, 28f, 0f);
-        [SerializeField] private float vrCanvasScale = 0.0012f;
-
         [Header("Scene Layout")]
-        [SerializeField] private bool anchorNearReactionChamberInXR = true;
         [SerializeField] private Transform sceneAnchor;
         [SerializeField] private string sceneAnchorName = "Display";
         [SerializeField] private Vector3 scenePanelLocalPosition = new Vector3(0f, 0f, -15f);
@@ -388,18 +377,11 @@ namespace MolecularLab.UI
             var button = go.GetComponent<Button>();
             if (onClick != null) button.onClick.AddListener(() => onClick());
 
-            if (_canvas != null && _canvas.renderMode == RenderMode.WorldSpace)
-            {
-                var collider = go.AddComponent<BoxCollider>();
-                collider.center = Vector3.zero;
-                collider.size = new Vector3(size.x, size.y, 24f);
+            // Lab controls share the same center ray as the periodic table and atoms.
+            var collider = go.AddComponent<BoxCollider>();
+            collider.size = new Vector3(size.x, size.y, 24f);
 
-                var interactable = go.AddComponent<XRSimpleInteractable>();
-                interactable.selectEntered.AddListener(_ => button.onClick.Invoke());
-            }
-
-            Color labelColor = objectName == "NextButton" ? Color.black : Color.black;
-            var labelTmp = SpawnText("Label", label, Vector2.zero, buttonTextSize, labelColor,
+            var labelTmp = SpawnText("Label", label, Vector2.zero, buttonTextSize, Color.black,
                 TextAlignmentOptions.Center, size, TextAnchor.MiddleCenter);
             if (labelTmp != null)
             {
@@ -440,7 +422,7 @@ namespace MolecularLab.UI
                 return false;
             }
 
-            ConfigureCanvasForCurrentPlatform();
+            ConfigureDisplayCanvas();
 
             var existing = _canvas.transform.Find("LevelObjectivePanel");
             if (existing != null)
@@ -457,67 +439,19 @@ namespace MolecularLab.UI
                 _panelImage = go.GetComponent<Image>();
             }
 
-            if (_canvas.renderMode == RenderMode.WorldSpace)
-            {
-                _panelRoot.anchorMin = new Vector2(0.5f, 0.5f);
-                _panelRoot.anchorMax = new Vector2(0.5f, 0.5f);
-                _panelRoot.pivot = new Vector2(0.5f, 0.5f);
-                _panelRoot.anchoredPosition = Vector2.zero;
-                _panelRoot.localPosition = Vector3.zero;
-                _panelRoot.localRotation = Quaternion.identity;
-                _panelRoot.localScale = Vector3.one;
-                _panelRoot.sizeDelta = GetActivePanelSize();
-            }
-            else
-            {
-                _panelRoot.anchorMin = new Vector2(1f, 1f);
-                _panelRoot.anchorMax = new Vector2(1f, 1f);
-                _panelRoot.pivot = new Vector2(1f, 1f);
-                _panelRoot.anchoredPosition = anchoredPosition;
-                _panelRoot.sizeDelta = GetActivePanelSize();
-            }
+            _panelRoot.anchorMin = _panelRoot.anchorMax = _panelRoot.pivot = new Vector2(0.5f, 0.5f);
+            _panelRoot.localPosition = Vector3.zero;
+            _panelRoot.sizeDelta = GetActivePanelSize();
             return true;
         }
 
-        private void ConfigureCanvasForCurrentPlatform()
+        private void ConfigureDisplayCanvas()
         {
-            if (_canvas == null)
-                return;
-
-            RectTransform canvasRt = _canvas.transform as RectTransform;
-            if (canvasRt == null)
-                return;
-
-            if (!ShouldUseWorldSpaceCanvas())
-            {
-                _activePanelSize = panelSize;
-                _canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-                _canvas.worldCamera = null;
-                canvasRt.SetParent(transform, false);
-                canvasRt.localPosition = Vector3.zero;
-                canvasRt.localRotation = Quaternion.identity;
-                canvasRt.localScale = Vector3.one;
-                canvasRt.sizeDelta = _activePanelSize;
-                return;
-            }
-
+            var canvasRt = (RectTransform)_canvas.transform;
             Transform target = ResolveWorldCanvasAnchor();
-            if (target == null)
-                return;
-
             _canvas.renderMode = RenderMode.WorldSpace;
             _canvas.worldCamera = Camera.main;
-            DisableWorldSpaceRaycasters();
-
-            if (anchorNearReactionChamberInXR)
-            {
-                AttachCanvasToAnchor(canvasRt, target, scenePanelLocalPosition, scenePanelLocalEuler, sceneCanvasScale);
-            }
-            else
-            {
-                AttachCanvasToAnchor(canvasRt, target, vrPanelLocalPosition, vrPanelLocalEuler, vrCanvasScale);
-            }
-
+            AttachCanvasToAnchor(canvasRt, target, scenePanelLocalPosition, scenePanelLocalEuler, sceneCanvasScale);
             _activePanelSize = ResolveActivePanelSize(target);
             canvasRt.sizeDelta = _activePanelSize;
         }
@@ -528,7 +462,7 @@ namespace MolecularLab.UI
             if (existing != null)
                 return existing.GetComponent<Canvas>();
 
-            var go = new GameObject("LevelObjectiveCanvas", typeof(RectTransform), typeof(Canvas), typeof(GraphicRaycaster));
+            var go = new GameObject("LevelObjectiveCanvas", typeof(RectTransform), typeof(Canvas));
             go.transform.SetParent(transform, false);
 
             var canvas = go.GetComponent<Canvas>();
@@ -550,7 +484,7 @@ namespace MolecularLab.UI
 
         private Vector2 ResolveActivePanelSize(Transform target)
         {
-            if (!stretchToSceneAnchorFace || target == null || !anchorNearReactionChamberInXR)
+            if (!stretchToSceneAnchorFace || target == null)
                 return panelSize;
 
             Vector2 localFace = GetAnchorLocalFaceSize(target);
@@ -580,20 +514,6 @@ namespace MolecularLab.UI
             return _activePanelSize == Vector2.zero ? panelSize : _activePanelSize;
         }
 
-        private void DisableWorldSpaceRaycasters()
-        {
-            if (_canvas == null)
-                return;
-
-            var graphicRaycaster = _canvas.GetComponent<GraphicRaycaster>();
-            if (graphicRaycaster != null)
-                graphicRaycaster.enabled = false;
-
-            var trackedRaycaster = _canvas.GetComponent<TrackedDeviceGraphicRaycaster>();
-            if (trackedRaycaster != null)
-                trackedRaycaster.enabled = false;
-        }
-
         private Transform ResolveWorldCanvasAnchor()
         {
             if (sceneAnchor != null)
@@ -609,14 +529,8 @@ namespace MolecularLab.UI
                 }
             }
 
-            if (anchorNearReactionChamberInXR)
-            {
-                var chamber = FindFirstObjectByType<MolecularLab.Interaction.ReactionChamber>();
-                if (chamber != null)
-                    return chamber.transform;
-            }
-
-            return transform;
+            var chamber = FindFirstObjectByType<MolecularLab.Interaction.ReactionChamber>();
+            return chamber != null ? chamber.transform : transform;
         }
 
         private static Transform FindSceneTransformByName(string targetName)
@@ -630,21 +544,6 @@ namespace MolecularLab.UI
             }
 
             return null;
-        }
-
-        private bool ShouldUseWorldSpaceCanvas()
-        {
-            if (!useWorldSpaceCanvasInXR)
-                return false;
-
-            if (XRSettings.isDeviceActive)
-                return true;
-
-            Camera cam = Camera.main;
-            if (cam != null && cam.stereoTargetEye != StereoTargetEyeMask.None)
-                return true;
-
-            return false;
         }
 
         private void MigrateLegacyWorldSpaceValues()
@@ -671,9 +570,6 @@ namespace MolecularLab.UI
 
             if (completionSize <= 2f)
                 completionSize = 40f;
-
-            if (anchoredPosition == Vector2.zero)
-                anchoredPosition = new Vector2(-30f, -30f);
 
             if (Approximately(panelColor, new Color(0.08f, 0.09f, 0.12f, 1f))
                 || Approximately(panelColor, new Color(0.92f, 0.94f, 0.97f, 0.16f))
@@ -746,9 +642,6 @@ namespace MolecularLab.UI
             {
                 nextButtonSize = new Vector2(200f, 100f);
             }
-
-            if (vrPanelLocalEuler == new Vector3(0f, 164f, 0f) || vrPanelLocalEuler == new Vector3(0f, -16f, 0f) || vrPanelLocalEuler == new Vector3(0f, 16f, 0f))
-                vrPanelLocalEuler = new Vector3(0f, 28f, 0f);
 
             if (sceneCanvasScale <= 0f)
                 sceneCanvasScale = 0.00135f;

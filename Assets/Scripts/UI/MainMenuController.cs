@@ -1,79 +1,228 @@
-using System.Collections.Generic;
-using TMPro;
+using MolecularLab.Managers;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
-using MolecularLab.Managers;
-using UnityEngine.XR.Interaction.Toolkit.Interactables;
 
 namespace MolecularLab.UI
 {
     public class MainMenuController : MonoBehaviour
     {
-        [SerializeField] private string laboratorySceneName = "Laboratory - new models";
+        [SerializeField] private string levelSelectionSceneName = "LevelSelection";
         [SerializeField] private GameObject instructionsPanel;
         [SerializeField] private Button enterLabButton;
         [SerializeField] private Button instructionsButton;
         [SerializeField] private Button exitButton;
         [SerializeField] private Button closeInstructionsButton;
-        [SerializeField, Min(0.1f)] private float keyboardRayDistance = 20f;
-        [SerializeField] private Color instructionsPanelColor = new Color(0.06f, 0.08f, 0.12f, 0.94f);
-        [SerializeField] private Color instructionsTextColor = Color.white;
-        [SerializeField] private Color closeButtonColor = new Color(0.58f, 0.82f, 1f, 0.6f);
 
-        private const float PanelBlockerColliderZ = -24f;
-        private const float CloseButtonColliderZ = -40f;
+        private Button[] _menuButtons;
+        private bool[] _menuButtonStates;
+        private MenuButtonFeedback[] _menuFeedback;
+        private MenuButtonFeedback _closeFeedback;
+        private Button _menuSelection;
+        private bool _showKeyboardFocus;
+        private bool _startingLab;
 
-        private TextMeshProUGUI _instructionsControlsLabel;
-        private bool _instructionsPanelBuilt;
+        private bool InstructionsOpen => instructionsPanel != null && instructionsPanel.activeSelf;
 
         private void Start()
         {
-            EnsureInstructionsPanelLayout();
+            ShowCursor();
+
+#if UNITY_WEBGL && !UNITY_EDITOR
+            if (exitButton != null)
+                exitButton.gameObject.SetActive(false);
+#endif
+            _menuButtons = System.Array.FindAll(new[] { enterLabButton, instructionsButton, exitButton },
+                button => button != null && button.gameObject.activeInHierarchy);
+            _menuButtonStates = new bool[_menuButtons.Length];
+            _menuFeedback = new MenuButtonFeedback[_menuButtons.Length];
+            ConfigureKeyboardNavigation();
             if (instructionsPanel != null)
                 instructionsPanel.SetActive(false);
 
-            enterLabButton.onClick.AddListener(OnEnterLab);
-            instructionsButton.onClick.AddListener(OnShowInstructions);
-            exitButton.onClick.AddListener(OnExit);
-            closeInstructionsButton.onClick.AddListener(OnCloseInstructions);
+            if (enterLabButton != null)
+                enterLabButton.onClick.AddListener(OnEnterLab);
+            if (instructionsButton != null)
+                instructionsButton.onClick.AddListener(OnShowInstructions);
+            if (exitButton != null)
+                exitButton.onClick.AddListener(OnExit);
+            if (closeInstructionsButton != null)
+                closeInstructionsButton.onClick.AddListener(OnCloseInstructions);
 
-            MakeXRSelectable(enterLabButton);
-            MakeXRSelectable(instructionsButton);
-            MakeXRSelectable(exitButton);
-            MakeXRSelectable(closeInstructionsButton);
+            SelectButton(enterLabButton);
         }
 
-        private void Update()
+        private void OnApplicationFocus(bool focused)
         {
-            if (Keyboard.current != null && Keyboard.current.gKey.wasPressedThisFrame)
-                TryPressButtonInView();
+            if (focused)
+                ShowCursor();
+        }
 
-            if (instructionsPanel != null && instructionsPanel.activeSelf)
-                UpdateInstructionsControlsText();
+        private static void ShowCursor()
+        {
+            Cursor.lockState = CursorLockMode.None;
+            Cursor.visible = true;
+        }
+
+        private void LateUpdate()
+        {
+            var events = EventSystem.current;
+            if (events == null || !Application.isFocused || _startingLab)
+                return;
+
+            var keyboard = Keyboard.current;
+            var mouse = Mouse.current;
+            if (mouse != null && (mouse.delta.ReadValue() != Vector2.zero || mouse.leftButton.wasPressedThisFrame))
+                _showKeyboardFocus = false;
+
+            if (keyboard != null && (keyboard.tabKey.wasPressedThisFrame || keyboard.upArrowKey.wasPressedThisFrame
+                || keyboard.downArrowKey.wasPressedThisFrame || keyboard.wKey.wasPressedThisFrame
+                || keyboard.sKey.wasPressedThisFrame || keyboard.enterKey.wasPressedThisFrame
+                || keyboard.numpadEnterKey.wasPressedThisFrame || keyboard.escapeKey.wasPressedThisFrame))
+            {
+                _showKeyboardFocus = true;
+            }
+
+            if (InstructionsOpen)
+            {
+                if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame)
+                    OnCloseInstructions();
+                else
+                    SelectButton(closeInstructionsButton);
+
+                UpdateFocusAppearance(events);
+                return;
+            }
+
+            int selectedIndex = -1;
+            for (int i = 0; i < _menuButtons.Length; i++)
+            {
+                if (_menuButtons[i] != null && _menuButtons[i].gameObject == events.currentSelectedGameObject)
+                {
+                    _menuSelection = _menuButtons[i];
+                    selectedIndex = i;
+                    break;
+                }
+            }
+
+            if (keyboard != null && keyboard.tabKey.wasPressedThisFrame)
+            {
+                int direction = keyboard.shiftKey.isPressed ? -1 : 1;
+                if (selectedIndex < 0 && direction < 0)
+                    selectedIndex = 0;
+
+                for (int i = 0; i < _menuButtons.Length; i++)
+                {
+                    selectedIndex = (selectedIndex + direction + _menuButtons.Length) % _menuButtons.Length;
+                    if (SelectButton(_menuButtons[selectedIndex]))
+                    {
+                        _menuSelection = _menuButtons[selectedIndex];
+                        break;
+                    }
+                }
+            }
+            else if (selectedIndex < 0 && !SelectButton(_menuSelection))
+            {
+                SelectButton(enterLabButton);
+            }
+
+            UpdateFocusAppearance(events);
+        }
+
+        private void UpdateFocusAppearance(EventSystem events)
+        {
+            GameObject selected = _showKeyboardFocus ? events.currentSelectedGameObject : null;
+            for (int i = 0; i < _menuButtons.Length; i++)
+                _menuFeedback[i].ShowFocus(_menuButtons[i].gameObject == selected);
+
+            if (_closeFeedback != null)
+                _closeFeedback.ShowFocus(InstructionsOpen && closeInstructionsButton.gameObject == selected);
+        }
+
+        private void ConfigureKeyboardNavigation()
+        {
+            for (int i = 0; i < _menuButtons.Length; i++)
+            {
+                var button = _menuButtons[i];
+                button.navigation = new Navigation
+                {
+                    mode = Navigation.Mode.Explicit,
+                    selectOnUp = _menuButtons[(i + _menuButtons.Length - 1) % _menuButtons.Length],
+                    selectOnDown = _menuButtons[(i + 1) % _menuButtons.Length],
+                };
+                _menuFeedback[i] = MenuButtonFeedback.Attach(button);
+            }
+
+            if (closeInstructionsButton != null)
+            {
+                closeInstructionsButton.navigation = new Navigation { mode = Navigation.Mode.Explicit };
+                _closeFeedback = MenuButtonFeedback.Attach(closeInstructionsButton);
+            }
+        }
+
+        private static bool SelectButton(Button button)
+        {
+            var events = EventSystem.current;
+            if (events == null || button == null || !button.IsActive() || !button.IsInteractable())
+                return false;
+
+            if (events.currentSelectedGameObject != button.gameObject)
+                events.SetSelectedGameObject(button.gameObject);
+
+            return true;
         }
 
         private void OnEnterLab()
         {
-            SceneFadeManager.LoadScene(laboratorySceneName);
+            if (InstructionsOpen || _startingLab || SceneFadeManager.IsTransitioning)
+                return;
+
+            // Let the scene loader report a missing scene without locking the menu.
+            _startingLab = Application.CanStreamedLevelBeLoaded(levelSelectionSceneName);
+            SceneFadeManager.LoadScene(levelSelectionSceneName);
         }
 
         private void OnShowInstructions()
         {
-            EnsureInstructionsPanelLayout();
-            UpdateInstructionsControlsText();
-            if (instructionsPanel != null)
-                instructionsPanel.SetActive(true);
+            if (instructionsPanel == null || InstructionsOpen || _startingLab)
+                return;
+
+            for (int i = 0; i < _menuButtons.Length; i++)
+            {
+                var button = _menuButtons[i];
+                if (button == null)
+                    continue;
+
+                _menuButtonStates[i] = button.interactable;
+                button.interactable = false;
+            }
+
+            instructionsPanel.SetActive(true);
+            SelectButton(closeInstructionsButton);
         }
 
         private void OnCloseInstructions()
         {
-            if (instructionsPanel != null)
-                instructionsPanel.SetActive(false);
+            if (!InstructionsOpen)
+                return;
+
+            instructionsPanel.SetActive(false);
+            for (int i = 0; i < _menuButtons.Length; i++)
+            {
+                if (_menuButtons[i] != null)
+                    _menuButtons[i].interactable = _menuButtonStates[i];
+            }
+
+            _menuSelection = instructionsButton;
+            SelectButton(_menuSelection);
         }
 
         private void OnExit()
         {
+            if (InstructionsOpen || _startingLab || SceneFadeManager.IsTransitioning)
+                return;
+
 #if UNITY_EDITOR
             UnityEditor.EditorApplication.isPlaying = false;
 #else
@@ -81,227 +230,16 @@ namespace MolecularLab.UI
 #endif
         }
 
-        private void EnsureInstructionsPanelLayout()
-        {
-            if (_instructionsPanelBuilt || instructionsPanel == null)
-                return;
-
-            var root = instructionsPanel.GetComponent<RectTransform>();
-            if (root == null)
-                return;
-
-            root.anchorMin = new Vector2(0.5f, 0.5f);
-            root.anchorMax = new Vector2(0.5f, 0.5f);
-            root.pivot = new Vector2(0.5f, 0.5f);
-            root.anchoredPosition = Vector2.zero;
-            Vector2 panelSize = new Vector2(1700f, 700f);
-            root.sizeDelta = panelSize;
-
-            var image = instructionsPanel.GetComponent<Image>();
-            if (image != null)
-            {
-                image.color = instructionsPanelColor;
-                image.raycastTarget = true;
-            }
-
-            EnsureInstructionsPanelBlocker(panelSize);
-            RemoveLegacyInstructionChildren(root);
-
-            const float panelTextSize = 24f;
-            float halfH = panelSize.y * 0.5f;
-            float halfW = panelSize.x * 0.5f;
-
-            SpawnInstructionsText("InfoTitle", "Instructions", root,
-                new Vector2(0f, halfH - 50f), new Vector2(panelSize.x - 180f, 56f),
-                panelTextSize * 1.5f, TextAlignmentOptions.Center);
-
-            SpawnInstructionsText("InfoWelcome", LaboratoryInstructionContent.WelcomeText, root,
-                new Vector2(0f, halfH - 104f), new Vector2(panelSize.x - 180f, 48f),
-                panelTextSize, TextAlignmentOptions.Center);
-
-            float columnWidth = halfW - 120f;
-            float columnX = panelSize.x * 0.25f;
-            Vector2 columnSize = new Vector2(columnWidth, panelSize.y - 220f);
-            float columnY = -10f;
-
-            SpawnInstructionsText("InfoGameplay", LaboratoryInstructionContent.GameplayText, root,
-                new Vector2(-columnX, columnY), columnSize,
-                panelTextSize, TextAlignmentOptions.TopLeft);
-
-            _instructionsControlsLabel = SpawnInstructionsText("InfoControls", LaboratoryInstructionContent.GetActiveControlsText(), root,
-                new Vector2(columnX, columnY), columnSize,
-                panelTextSize, TextAlignmentOptions.TopLeft);
-
-            RestyleCloseInstructionsButton(root, panelSize);
-            _instructionsPanelBuilt = true;
-        }
-
-        private void RemoveLegacyInstructionChildren(RectTransform root)
-        {
-            var childrenToRemove = new List<GameObject>();
-            for (int i = 0; i < root.childCount; i++)
-            {
-                Transform child = root.GetChild(i);
-                if (closeInstructionsButton != null && child == closeInstructionsButton.transform)
-                    continue;
-
-                childrenToRemove.Add(child.gameObject);
-            }
-
-            foreach (GameObject child in childrenToRemove)
-                Destroy(child);
-        }
-
-        private TextMeshProUGUI SpawnInstructionsText(string objectName, string text, RectTransform parent,
-                                                      Vector2 anchoredPos, Vector2 size, float fontSize,
-                                                      TextAlignmentOptions alignment)
-        {
-            var go = new GameObject(objectName, typeof(RectTransform), typeof(TextMeshProUGUI));
-            go.transform.SetParent(parent, false);
-
-            var rt = go.GetComponent<RectTransform>();
-            rt.anchorMin = new Vector2(0.5f, 0.5f);
-            rt.anchorMax = new Vector2(0.5f, 0.5f);
-            rt.pivot = new Vector2(0.5f, 0.5f);
-            rt.anchoredPosition = anchoredPos;
-            rt.sizeDelta = size;
-
-            var tmp = go.GetComponent<TextMeshProUGUI>();
-            tmp.text = text;
-            tmp.color = instructionsTextColor;
-            tmp.fontSize = fontSize;
-            tmp.fontStyle = FontStyles.Bold;
-            tmp.alignment = alignment;
-            tmp.textWrappingMode = TextWrappingModes.Normal;
-            tmp.overflowMode = TextOverflowModes.Truncate;
-            tmp.raycastTarget = false;
-            return tmp;
-        }
-
-        private void RestyleCloseInstructionsButton(RectTransform panelRoot, Vector2 panelSize)
-        {
-            if (closeInstructionsButton == null)
-                return;
-
-            Transform closeTransform = closeInstructionsButton.transform;
-            closeTransform.SetParent(panelRoot, false);
-
-            var closeRt = closeInstructionsButton.GetComponent<RectTransform>();
-            if (closeRt != null)
-            {
-                closeRt.anchorMin = new Vector2(0.5f, 0.5f);
-                closeRt.anchorMax = new Vector2(0.5f, 0.5f);
-                closeRt.pivot = new Vector2(0.5f, 0.5f);
-                closeRt.anchoredPosition = new Vector2(0f, -panelSize.y * 0.5f + 52f);
-                closeRt.sizeDelta = new Vector2(220f, 72f);
-            }
-
-            var image = closeInstructionsButton.GetComponent<Image>();
-            if (image != null)
-                image.color = closeButtonColor;
-
-            var label = closeInstructionsButton.GetComponentInChildren<TextMeshProUGUI>(true);
-            if (label != null)
-            {
-                label.text = "Close";
-                label.color = Color.black;
-                label.fontSize = 30f;
-                label.fontStyle = FontStyles.Bold;
-                label.alignment = TextAlignmentOptions.Center;
-            }
-        }
-
-        private void EnsureInstructionsPanelBlocker(Vector2 panelSize)
-        {
-            var collider = instructionsPanel.GetComponent<BoxCollider>();
-            if (collider == null)
-                collider = instructionsPanel.AddComponent<BoxCollider>();
-
-            collider.center = new Vector3(0f, 0f, PanelBlockerColliderZ);
-            collider.size = new Vector3(panelSize.x, panelSize.y, 4f);
-            collider.isTrigger = false;
-
-            if (instructionsPanel.GetComponent<XRSimpleInteractable>() == null)
-                instructionsPanel.AddComponent<XRSimpleInteractable>();
-        }
-
-        private void UpdateInstructionsControlsText()
-        {
-            if (_instructionsControlsLabel != null)
-                _instructionsControlsLabel.text = LaboratoryInstructionContent.GetActiveControlsText();
-        }
-
-        private void MakeXRSelectable(Button button)
-        {
-            if (button == null)
-                return;
-
-            var rect = button.GetComponent<RectTransform>();
-            if (rect == null)
-                return;
-
-            var collider = button.GetComponent<BoxCollider>();
-            if (collider == null)
-                collider = button.gameObject.AddComponent<BoxCollider>();
-
-            bool closeButton = button == closeInstructionsButton;
-            collider.center = closeButton ? new Vector3(0f, 0f, CloseButtonColliderZ) : Vector3.zero;
-            collider.size = new Vector3(rect.sizeDelta.x, rect.sizeDelta.y, 24f);
-            collider.isTrigger = false;
-
-            var interactable = button.GetComponent<XRSimpleInteractable>();
-            if (interactable == null)
-                interactable = button.gameObject.AddComponent<XRSimpleInteractable>();
-
-            interactable.selectEntered.AddListener(_ =>
-            {
-                if (ShouldInvokeSelectableButton(button))
-                    button.onClick.Invoke();
-            });
-        }
-
-        private static bool ShouldInvokeSelectableButton(Button button)
-        {
-            if (button == null || !button.IsActive() || !button.interactable)
-                return false;
-
-            if (!LaboratoryInstructionContent.IsMouseControlCameraActive())
-                return true;
-
-            Camera cam = Camera.main;
-            if (cam == null)
-                return false;
-
-            var ray = new Ray(cam.transform.position, cam.transform.forward);
-            if (!Physics.Raycast(ray, out var hit, 100f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Collide))
-                return false;
-
-            return hit.collider != null && hit.collider.GetComponentInParent<Button>() == button;
-        }
-
-        private void TryPressButtonInView()
-        {
-            Camera cam = Camera.main;
-            if (cam == null)
-                return;
-
-            var ray = new Ray(cam.transform.position, cam.transform.forward);
-            if (!Physics.Raycast(ray, out var hit, keyboardRayDistance, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Collide))
-                return;
-
-            var button = hit.collider.GetComponentInParent<Button>();
-            if (button == null || !button.IsActive() || !button.interactable)
-                return;
-
-            button.onClick.Invoke();
-        }
-
         private void OnDestroy()
         {
-            if (enterLabButton != null) enterLabButton.onClick.RemoveAllListeners();
-            if (instructionsButton != null) instructionsButton.onClick.RemoveAllListeners();
-            if (exitButton != null) exitButton.onClick.RemoveAllListeners();
-            if (closeInstructionsButton != null) closeInstructionsButton.onClick.RemoveAllListeners();
+            if (enterLabButton != null)
+                enterLabButton.onClick.RemoveListener(OnEnterLab);
+            if (instructionsButton != null)
+                instructionsButton.onClick.RemoveListener(OnShowInstructions);
+            if (exitButton != null)
+                exitButton.onClick.RemoveListener(OnExit);
+            if (closeInstructionsButton != null)
+                closeInstructionsButton.onClick.RemoveListener(OnCloseInstructions);
         }
     }
 }

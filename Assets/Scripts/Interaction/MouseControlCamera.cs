@@ -1,24 +1,30 @@
 using System.Collections.Generic;
 using MolecularLab.Chemistry;
+using MolecularLab.Managers;
+using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.UI;
 using UnityEngine.UI;
-using UnityEngine.XR.Interaction.Toolkit;
-using UnityEngine.XR.Interaction.Toolkit.Interactables;
-using UnityEngine.XR.Interaction.Toolkit.Interactors;
 
 namespace MolecularLab.Interaction
 {
     [DisallowMultipleComponent]
+    [RequireComponent(typeof(Camera))]
     public class MouseControlCamera : MonoBehaviour
     {
         [Header("Camera Movement")]
-        [SerializeField] private float moveSpeed = 3f;
-        [SerializeField] private float lookSensitivity = 0.2f;
+        [SerializeField, Min(0.1f)] private float moveSpeed = 3f;
+        [SerializeField, Min(0.001f)] private float lookSensitivity = 0.12f;
+        [SerializeField, Min(0.1f)] private float movementAcceleration = 20f;
+        [SerializeField, Min(0.1f)] private float movementBraking = 30f;
         [SerializeField, Min(1f)] private float sprintMultiplier = 2f;
         [SerializeField, Range(0.05f, 1f)] private float precisionMultiplier = 0.35f;
         [SerializeField] private float minVerticalPosition = 0.6f;
         [SerializeField] private float maxVerticalPosition = 2.4f;
+        [SerializeField] private Vector2 horizontalXLimits = new Vector2(-2.35f, 2.35f);
+        [SerializeField] private Vector2 horizontalZLimits = new Vector2(-3.7f, 1.6f);
 
         [Header("Interaction Settings")]
         [SerializeField, Min(0.1f)] private float reachDistance = 20f;
@@ -26,8 +32,11 @@ namespace MolecularLab.Interaction
         [SerializeField, Min(0.01f)] private float maxHoldDistance = 20f;
         [SerializeField, Min(0.01f)] private float scrollDistanceSpeed = 0.35f;
         [SerializeField, Min(0.01f)] private float heldKeyboardMoveSpeed = 3f;
-        [SerializeField, Min(0.001f)] private float deleteRayRadius = 0.035f;
+        [SerializeField, Min(1f)] private float heldRotationSpeed = 90f;
+        [SerializeField, Min(0f)] private float deleteRayRadius = 0.035f;
         [SerializeField] private LayerMask interactionMask = ~0;
+        [SerializeField] private Vector3 heldRoomMin = new Vector3(-2.55f, 0.12f, -3.9f);
+        [SerializeField] private Vector3 heldRoomMax = new Vector3(2.55f, 2.6f, 1.8f);
 
         [Header("Zoom")]
         [SerializeField, Range(10f, 120f)] private float normalFieldOfView = 60f;
@@ -40,131 +49,499 @@ namespace MolecularLab.Interaction
         [SerializeField, Min(4f)] private float crosshairSize = 24f;
         [SerializeField, Min(1f)] private float crosshairThickness = 3f;
         [SerializeField] private Color crosshairColor = new Color(0f, 1f, 0.2f, 0.95f);
+        [SerializeField] private Color targetCrosshairColor = new Color(1f, 0.8f, 0.2f, 1f);
+        [SerializeField] private Color holdingCrosshairColor = new Color(0.35f, 0.85f, 1f, 1f);
+        [SerializeField] private Color placementCrosshairColor = new Color(0.25f, 1f, 0.35f, 1f);
         [SerializeField] private int crosshairSortingOrder = 32000;
+        [SerializeField] private string capturePrompt = "Click to control the camera";
 
         [Header("Debug")]
         [SerializeField] private bool debugLog = false;
 
         private static Sprite _crosshairSprite;
 
+        private readonly List<RaycastResult> _uiHits = new List<RaycastResult>();
         private Camera _camera;
-        private XRInteractionManager _interactionManager;
-        private XRRayInteractor _rayInteractor;
-        private Canvas _crosshairCanvas;
+        private GameObject _controlOverlay;
+        private GameObject _capturePromptPanel;
         private Image _crosshairImage;
-        private Transform _rayOrigin;
-        private Transform _attachTransform;
-        private XRBaseInteractable _selectedInteractable;
-        private float _holdDistance;
+        private EventSystem _pointerEventSystem;
+        private PointerEventData _pointerEvent;
+        private AtomGrabSensor _heldAtom;
+        private Collider _reactionChamberTrigger;
+        private Collider _smallChamberTrigger;
+        private Collider _heldPlacementTrigger;
+        private Bounds _heldRoomBounds;
         private Vector3 _holdLocalOffset;
-        private Vector2 _rotation;
-        private bool _cursorLocked;
-        private bool _ignoreSelectionThisFrame;
+        private Vector3 _heldLocalCentroid;
+        private Quaternion _holdRotation;
+        private Vector2 _lookAngles;
+        private Vector3 _velocity;
+        private bool _wasLocked;
 
         private void Awake()
         {
-            _camera = GetComponent<Camera>() ?? Camera.main;
-            if (_camera != null && useCurrentCameraFovAsNormal)
+#if UNITY_WEBGL && !UNITY_EDITOR
+            WebGLInput.stickyCursorLock = false;
+#endif
+            _camera = GetComponent<Camera>();
+            if (useCurrentCameraFovAsNormal)
                 normalFieldOfView = _camera.fieldOfView;
 
-            Vector3 euler = transform.eulerAngles;
-            _rotation = new Vector2(euler.y, NormalizePitch(euler.x));
-            _holdDistance = Mathf.Clamp(reachDistance * 0.25f, minHoldDistance, maxHoldDistance);
-            _holdLocalOffset = Vector3.forward * _holdDistance;
+            var reactionChamber = FindFirstObjectByType<ReactionChamber>();
+            if (reactionChamber != null)
+                reactionChamber.TryGetComponent(out _reactionChamberTrigger);
 
-            EnsureInteractionRig();
-            EnsureCrosshair();
+            var smallChamber = FindFirstObjectByType<SmallMoleculeChamber>();
+            if (smallChamber != null)
+                smallChamber.TryGetComponent(out _smallChamberTrigger);
+
+            _heldRoomBounds.SetMinMax(Vector3.Min(heldRoomMin, heldRoomMax), Vector3.Max(heldRoomMin, heldRoomMax));
+            CreateControlOverlay();
         }
 
         private void OnEnable()
         {
-            ClampVerticalPosition();
-            LockCursor();
-            SetCrosshairVisible(showCrosshair);
+            transform.position = ClampCameraPosition(transform.position);
+            SetCrosshairVisible(false);
+            SetCapturePromptVisible(true);
         }
 
         private void OnDisable()
         {
-            EndSelection();
-            UnlockCursor();
-            SetCrosshairVisible(false);
+            ReleaseCursor();
+            _camera.fieldOfView = normalFieldOfView;
+            SetCapturePromptVisible(false);
+        }
+
+        private void OnDestroy()
+        {
+            if (_controlOverlay != null)
+                Destroy(_controlOverlay);
+        }
+
+        private void OnApplicationFocus(bool focused)
+        {
+            if (!focused && isActiveAndEnabled)
+                ReleaseCursor();
         }
 
         private void Update()
         {
-            ResolveDevices(out var keyboard, out var mouse);
-            if (keyboard == null || mouse == null)
-                return;
-
-            _ignoreSelectionThisFrame = false;
-            HandleCursorLock(keyboard, mouse);
-            HandleLook(keyboard, mouse);
-            HandleMovement(keyboard);
-            HandleZoom(keyboard);
-            UpdateInteractorPose(keyboard, mouse);
-            HandleDelete(keyboard);
-            HandleSelection(mouse);
-        }
-
-        private void EnsureInteractionRig()
-        {
-            _interactionManager = FindFirstObjectByType<XRInteractionManager>();
-            if (_interactionManager == null)
+            var keyboard = Keyboard.current;
+            var mouse = Mouse.current;
+            if (!Application.isFocused || keyboard == null || mouse == null)
             {
-                var managerObject = new GameObject("XR Interaction Manager");
-                _interactionManager = managerObject.AddComponent<XRInteractionManager>();
-                if (debugLog) Debug.Log("[MousePC] Created XR Interaction Manager.", this);
+                ReleaseCursor();
+                return;
             }
 
-            var interactorObject = new GameObject("Desktop Mouse XR Ray Interactor");
-            interactorObject.hideFlags = HideFlags.HideInHierarchy;
-            interactorObject.transform.SetParent(transform, false);
+            if (keyboard.escapeKey.wasPressedThisFrame)
+            {
+                ReleaseCursor();
+                return;
+            }
 
-            _rayOrigin = new GameObject("Ray Origin").transform;
-            _rayOrigin.SetParent(interactorObject.transform, false);
+            bool locked = Cursor.lockState == CursorLockMode.Locked;
+            var guidanceClose = LevelManager.Instance != null ? LevelManager.Instance.GuidanceCloseButton : null;
+            bool guidanceOpen = guidanceClose != null;
+            UpdateZoom(locked && !guidanceOpen && (keyboard.zKey.isPressed || mouse.rightButton.isPressed));
+            if (!locked && _wasLocked)
+                ClearCapture();
 
-            _attachTransform = new GameObject("Attach Transform").transform;
-            _attachTransform.SetParent(interactorObject.transform, false);
+            SetCapturePromptVisible(!locked && !guidanceOpen);
+            SetCrosshairVisible(locked && showCrosshair && !guidanceOpen);
+            if (guidanceOpen)
+            {
+                _velocity = Vector3.zero;
+                if (locked && mouse.leftButton.wasPressedThisFrame && guidanceClose.IsInteractable())
+                    guidanceClose.onClick.Invoke();
 
-            _rayInteractor = interactorObject.AddComponent<XRRayInteractor>();
-            _rayInteractor.interactionManager = _interactionManager;
-            _rayInteractor.handedness = InteractorHandedness.None;
-            _rayInteractor.rayOriginTransform = _rayOrigin;
-            _rayInteractor.attachTransform = _attachTransform;
-            _rayInteractor.lineType = XRRayInteractor.LineType.StraightLine;
-            _rayInteractor.hitDetectionType = XRRayInteractor.HitDetectionType.SphereCast;
-            _rayInteractor.maxRaycastDistance = reachDistance;
-            _rayInteractor.raycastMask = interactionMask;
-            _rayInteractor.raycastTriggerInteraction = QueryTriggerInteraction.Collide;
-            _rayInteractor.useForceGrab = true;
-            _rayInteractor.manipulateAttachTransform = false;
-            _rayInteractor.enableUIInteraction = true;
-            _rayInteractor.blockInteractionsWithScreenSpaceUI = false;
-            _rayInteractor.blockUIOnInteractableSelection = false;
+                return;
+            }
 
-            UpdateInteractorPose(null, null);
+            if (!locked)
+            {
+                if (mouse.leftButton.wasPressedThisFrame && !HasPointerUI(mouse.position.ReadValue()))
+                    Cursor.lockState = CursorLockMode.Locked;
+
+                return;
+            }
+
+            if (!_wasLocked)
+            {
+                Vector3 euler = transform.eulerAngles;
+                _lookAngles = new Vector2(euler.y, Mathf.DeltaAngle(0f, euler.x));
+                _wasLocked = true;
+                Cursor.visible = false;
+                UpdateCrosshair(crosshairColor);
+                return;
+            }
+
+            bool shift = keyboard.shiftKey.isPressed;
+            bool fineControl = keyboard.ctrlKey.isPressed;
+            float precision = fineControl ? precisionMultiplier : 1f;
+            Vector3 movementInput = ReadMovement(keyboard);
+            UpdateLook(mouse.delta.ReadValue(), precision);
+            UpdateMovement(movementInput, shift, precision);
+
+            if (_heldAtom != null && _heldAtom.IsHeld)
+            {
+                bool placementPreview = UpdateHold(keyboard, mouse, shift ? movementInput : Vector3.zero,
+                    precision, allowPlacementAssist: !shift && !fineControl);
+                if (mouse.leftButton.isPressed)
+                {
+                    UpdateCrosshair(placementPreview ? placementCrosshairColor : holdingCrosshairColor);
+                }
+                else
+                {
+                    var held = _heldAtom;
+                    _heldAtom = null;
+                    held.Release();
+                    UpdateCrosshair(crosshairColor);
+                }
+                return;
+            }
+
+            _heldAtom = null;
+            UpdateAim(keyboard, mouse);
         }
 
-        private void EnsureCrosshair()
+        private static Vector3 ReadMovement(Keyboard keyboard)
         {
-            if (!showCrosshair || _crosshairCanvas != null)
+            var movement = new Vector3(
+                ReadAxis(keyboard.dKey.isPressed, keyboard.aKey.isPressed),
+                ReadAxis(keyboard.spaceKey.isPressed, keyboard.cKey.isPressed),
+                ReadAxis(keyboard.wKey.isPressed, keyboard.sKey.isPressed));
+            return Vector3.ClampMagnitude(movement, 1f);
+        }
+
+        private static int ReadAxis(bool positive, bool negative)
+        {
+            return (positive ? 1 : 0) - (negative ? 1 : 0);
+        }
+
+        private void UpdateLook(Vector2 delta, float precision)
+        {
+            // Preserve perceived mouse sensitivity as the visible field narrows.
+            float fovScale = Mathf.Tan(_camera.fieldOfView * 0.5f * Mathf.Deg2Rad)
+                / Mathf.Tan(normalFieldOfView * 0.5f * Mathf.Deg2Rad);
+            float sensitivity = lookSensitivity * precision * fovScale;
+            _lookAngles.x = Mathf.Repeat(_lookAngles.x + delta.x * sensitivity, 360f);
+            _lookAngles.y = Mathf.Clamp(_lookAngles.y - delta.y * sensitivity, -89f, 89f);
+            transform.rotation = Quaternion.Euler(_lookAngles.y, _lookAngles.x, 0f);
+        }
+
+        private void UpdateMovement(Vector3 input, bool shift, float precision)
+        {
+            bool movingHeldAtom = shift && _heldAtom != null && _heldAtom.IsHeld;
+            if (movingHeldAtom)
+            {
+                _velocity = Vector3.zero;
                 return;
+            }
 
-            var canvasObject = new GameObject("Desktop Mouse Crosshair", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler));
-            canvasObject.hideFlags = HideFlags.HideInHierarchy;
-            canvasObject.transform.SetParent(transform, false);
+            float speed = moveSpeed * precision * (shift && precision == 1f ? sprintMultiplier : 1f);
+            Quaternion heading = Quaternion.Euler(0f, _lookAngles.x, 0f);
+            Vector3 target = heading * input * speed;
+            float rate = input == Vector3.zero || target.sqrMagnitude < _velocity.sqrMagnitude
+                ? movementBraking
+                : movementAcceleration;
 
-            _crosshairCanvas = canvasObject.GetComponent<Canvas>();
-            _crosshairCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            _crosshairCanvas.overrideSorting = true;
-            _crosshairCanvas.sortingOrder = crosshairSortingOrder;
-            _crosshairCanvas.pixelPerfect = true;
+            _velocity = Vector3.MoveTowards(_velocity, target, rate * Time.deltaTime);
+            Vector3 desiredPosition = transform.position + _velocity * Time.deltaTime;
+            Vector3 clampedPosition = ClampCameraPosition(desiredPosition);
+            transform.position = clampedPosition;
+            if (clampedPosition.x != desiredPosition.x) _velocity.x = 0f;
+            if (clampedPosition.y != desiredPosition.y) _velocity.y = 0f;
+            if (clampedPosition.z != desiredPosition.z) _velocity.z = 0f;
+        }
 
-            var scaler = canvasObject.GetComponent<CanvasScaler>();
+        private Vector3 ClampCameraPosition(Vector3 position)
+        {
+            position.x = ClampToLimits(position.x, horizontalXLimits);
+            position.y = ClampToLimits(position.y, new Vector2(minVerticalPosition, maxVerticalPosition));
+            position.z = ClampToLimits(position.z, horizontalZLimits);
+            return position;
+        }
+
+        private static float ClampToLimits(float value, Vector2 limits)
+        {
+            return Mathf.Clamp(value, Mathf.Min(limits.x, limits.y), Mathf.Max(limits.x, limits.y));
+        }
+
+        private void UpdateZoom(bool zooming)
+        {
+            float target = zooming ? zoomFieldOfView : normalFieldOfView;
+            float blend = 1f - Mathf.Exp(-zoomTransitionSpeed * Time.unscaledDeltaTime);
+            _camera.fieldOfView = Mathf.Lerp(_camera.fieldOfView, target, blend);
+        }
+
+        private bool UpdateHold(Keyboard keyboard, Mouse mouse, Vector3 input, float precision, bool allowPlacementAssist)
+        {
+            int turn = ReadAxis(keyboard.eKey.isPressed, keyboard.qKey.isPressed);
+            if (turn != 0)
+            {
+                Quaternion delta = Quaternion.AngleAxis(turn * heldRotationSpeed * precision * Time.deltaTime, Vector3.up);
+                _holdRotation = delta * _holdRotation;
+            }
+
+            if (allowPlacementAssist && TryGetPlacementPreview(out var placementPosition))
+            {
+                _heldAtom.MoveHeld(placementPosition, _holdRotation);
+                return true;
+            }
+
+            Quaternion cameraRotation = transform.rotation;
+            Vector3 movement = new Vector3(input.x, 0f, input.z)
+                + Quaternion.Inverse(cameraRotation) * Vector3.up * input.y;
+            Vector3 offset = movement * (heldKeyboardMoveSpeed * precision * Time.deltaTime);
+
+            // Input System reports wheel detents in uniform units by default.
+            float scroll = Mathf.Clamp(mouse.scroll.ReadValue().y, -3f, 3f);
+            offset.z += scroll * scrollDistanceSpeed * precision;
+
+            Vector3 requestedOffset = _holdLocalOffset + offset;
+
+            if (offset.z != 0f)
+            {
+                float minDepth = Mathf.Max(minHoldDistance, _camera.nearClipPlane + 0.02f);
+                float maxDepth = Mathf.Max(minDepth, maxHoldDistance);
+                requestedOffset.z = Mathf.Clamp(requestedOffset.z,
+                    Mathf.Min(_holdLocalOffset.z, minDepth), Mathf.Max(_holdLocalOffset.z, maxDepth));
+            }
+
+            Vector3 position = GetBoundedHoldPosition(requestedOffset);
+            if (offset != Vector3.zero)
+                _holdLocalOffset = Quaternion.Inverse(cameraRotation) * (position - transform.position);
+
+            _heldAtom.MoveHeld(position, _holdRotation);
+            return false;
+        }
+
+        private Vector3 GetBoundedHoldPosition(Vector3 localOffset)
+        {
+            // Keep the grab point within the inner 80 percent of the viewport.
+            float halfHeight = localOffset.z * Mathf.Tan(_camera.fieldOfView * 0.5f * Mathf.Deg2Rad) * 0.8f;
+            float halfWidth = halfHeight * _camera.aspect;
+            localOffset.x = Mathf.Clamp(localOffset.x, -halfWidth, halfWidth);
+            localOffset.y = Mathf.Clamp(localOffset.y, -halfHeight, halfHeight);
+
+            Vector3 cameraPosition = transform.position;
+            Vector3 position = cameraPosition + transform.rotation * localOffset;
+            if (_heldRoomBounds.Contains(position))
+                return position;
+
+            // Shorten the reach along the aim direction to preserve the point on screen.
+            Ray inward = new Ray(position, (cameraPosition - position).normalized);
+            return _heldRoomBounds.IntersectRay(inward, out float distance)
+                ? inward.GetPoint(distance)
+                : _heldRoomBounds.ClosestPoint(position);
+        }
+
+        private bool TryGetPlacementPreview(out Vector3 position)
+        {
+            position = default;
+            if (_heldPlacementTrigger == null || !_heldPlacementTrigger.enabled ||
+                !_heldPlacementTrigger.gameObject.activeInHierarchy ||
+                !_heldPlacementTrigger.Raycast(GetCenterRay(), out _, reachDistance))
+                return false;
+
+            // Lift the centered preview above the chamber mesh while keeping it inside the trigger.
+            Bounds bounds = _heldPlacementTrigger.bounds;
+            Vector3 center = bounds.center;
+            center.y = Mathf.Lerp(center.y, bounds.max.y, 0.8f);
+            position = center - _holdRotation * _heldLocalCentroid;
+            return true;
+        }
+
+        private void BeginHold(AtomGrabSensor sensor)
+        {
+            _heldAtom = sensor;
+            Vector3 anchor = sensor.transform.position;
+            _holdLocalOffset = Quaternion.Inverse(transform.rotation) * (anchor - transform.position);
+            _holdRotation = sensor.transform.rotation;
+            _heldLocalCentroid = Vector3.zero;
+
+            bool taggedSingleton = sensor.TryGetComponent<MoleculeTag>(out var tag) && tag.Compound != null;
+            _heldPlacementTrigger = sensor.IsDraggingWholeMolecule || taggedSingleton
+                ? _reactionChamberTrigger
+                : _smallChamberTrigger;
+
+            if (sensor.IsDraggingWholeMolecule && sensor.TryGetComponent<Atom>(out var atom))
+            {
+                // ReactionChamber validates the molecule centroid, which may be far from the grabbed atom.
+                var atoms = Molecule.BuildFrom(atom).Atoms;
+                Vector3 centroidOffset = Vector3.zero;
+                foreach (var member in atoms)
+                    centroidOffset += member.transform.position - anchor;
+
+                _heldLocalCentroid = Quaternion.Inverse(_holdRotation) * (centroidOffset / atoms.Count);
+            }
+        }
+
+        private void UpdateAim(Keyboard keyboard, Mouse mouse)
+        {
+            if (HasCenteredPointerUI())
+            {
+                UpdateCrosshair(targetCrosshairColor);
+                return;
+            }
+
+            var target = FindAimedTarget();
+            switch (target)
+            {
+                case AtomGrabSensor sensor:
+                    UpdateCrosshair(targetCrosshairColor);
+                    if (keyboard.xKey.wasPressedThisFrame && !sensor.IsHeld &&
+                        sensor.TryGetComponent<Atom>(out var atom) && !IsStagedInChamber(atom))
+                    {
+                        DeleteAtom(atom);
+                        return;
+                    }
+
+                    if (mouse.leftButton.wasPressedThisFrame && sensor.TryGrab())
+                    {
+                        BeginHold(sensor);
+                        UpdateCrosshair(holdingCrosshairColor);
+                    }
+                    break;
+                case ElementSpawnButton spawnButton:
+                    UpdateCrosshair(targetCrosshairColor);
+                    if (mouse.leftButton.wasPressedThisFrame)
+                        spawnButton.Spawn();
+                    break;
+                case Button button:
+                    UpdateCrosshair(targetCrosshairColor);
+                    if (mouse.leftButton.wasPressedThisFrame)
+                        button.onClick.Invoke();
+                    break;
+                default:
+                    UpdateCrosshair(crosshairColor);
+                    break;
+            }
+        }
+
+        private Ray GetCenterRay()
+        {
+            return _camera.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
+        }
+
+        private Behaviour FindAimedTarget()
+        {
+            Ray ray = GetCenterRay();
+            float unobstructedDistance = reachDistance;
+            if (Physics.Raycast(ray, out var hit, reachDistance, interactionMask, QueryTriggerInteraction.Ignore))
+            {
+                var target = GetTarget(hit.collider);
+                if (target != null)
+                    return target;
+
+                unobstructedDistance = hit.distance;
+            }
+
+            // Aim assistance stays in front of the first solid object under the pointer.
+            if (deleteRayRadius > 0f &&
+                Physics.SphereCast(ray, deleteRayRadius, out hit, unobstructedDistance, interactionMask,
+                    QueryTriggerInteraction.Ignore))
+            {
+                return GetTarget(hit.collider);
+            }
+
+            return null;
+        }
+
+        private static Behaviour GetTarget(Collider collider)
+        {
+            var atom = collider.GetComponentInParent<AtomGrabSensor>();
+            if (atom != null && atom.isActiveAndEnabled && !atom.IsHeld)
+                return atom;
+
+            var spawnButton = collider.GetComponentInParent<ElementSpawnButton>();
+            if (spawnButton != null && spawnButton.isActiveAndEnabled)
+                return spawnButton;
+
+            var button = collider.GetComponentInParent<Button>();
+            return button != null && button.isActiveAndEnabled && button.IsInteractable() ? button : null;
+        }
+
+        private bool HasCenteredPointerUI()
+        {
+            var events = EventSystem.current;
+            return events != null &&
+                events.currentInputModule is InputSystemUIInputModule module &&
+                module.cursorLockBehavior == InputSystemUIInputModule.CursorLockBehavior.ScreenCenter &&
+                HasPointerUI(new Vector2(Screen.width * 0.5f, Screen.height * 0.5f));
+        }
+
+        private bool HasPointerUI(Vector2 position)
+        {
+            var events = EventSystem.current;
+            if (events == null || events.currentInputModule == null)
+                return false;
+
+            if (_pointerEventSystem != events)
+            {
+                _pointerEventSystem = events;
+                _pointerEvent = new PointerEventData(events);
+            }
+
+            _pointerEvent.Reset();
+            _pointerEvent.position = position;
+            events.RaycastAll(_pointerEvent, _uiHits);
+            if (_uiHits.Count == 0 || _uiHits[0].module is not GraphicRaycaster)
+                return false;
+
+            var target = _uiHits[0].gameObject;
+            return ExecuteEvents.GetEventHandler<IPointerClickHandler>(target) != null
+                || ExecuteEvents.GetEventHandler<IPointerDownHandler>(target) != null
+                || ExecuteEvents.GetEventHandler<IScrollHandler>(target) != null;
+        }
+
+        private void ReleaseCursor()
+        {
+            Cursor.lockState = CursorLockMode.None;
+            ClearCapture();
+        }
+
+        private void ClearCapture()
+        {
+            var held = _heldAtom;
+            _heldAtom = null;
+            if (held != null && held.IsHeld)
+                held.CancelGrab();
+
+            _wasLocked = false;
+            _velocity = Vector3.zero;
+            Cursor.visible = true;
+            SetCrosshairVisible(false);
+            SetCapturePromptVisible(true);
+        }
+
+        private void UpdateCrosshair(Color color)
+        {
+            if (_crosshairImage != null && _crosshairImage.color != color)
+                _crosshairImage.color = color;
+        }
+
+        private void CreateControlOverlay()
+        {
+            _controlOverlay = new GameObject("Desktop Control Overlay", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler));
+            _controlOverlay.hideFlags = HideFlags.HideInHierarchy;
+
+            var canvas = _controlOverlay.GetComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.overrideSorting = true;
+            canvas.sortingOrder = crosshairSortingOrder;
+            canvas.pixelPerfect = true;
+
+            var scaler = _controlOverlay.GetComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ConstantPixelSize;
 
+            EnsureCapturePrompt(_controlOverlay.transform);
+
             var imageObject = new GameObject("Crosshair Ring", typeof(RectTransform), typeof(Image));
-            imageObject.transform.SetParent(canvasObject.transform, false);
+            imageObject.transform.SetParent(_controlOverlay.transform, false);
 
             var rect = imageObject.GetComponent<RectTransform>();
             rect.anchorMin = new Vector2(0.5f, 0.5f);
@@ -180,245 +557,43 @@ namespace MolecularLab.Interaction
             _crosshairImage.raycastTarget = false;
         }
 
+        private void EnsureCapturePrompt(Transform canvas)
+        {
+            if (string.IsNullOrWhiteSpace(capturePrompt))
+                return;
+
+            _capturePromptPanel = new GameObject("Cursor Capture Prompt", typeof(RectTransform), typeof(Image));
+            _capturePromptPanel.transform.SetParent(canvas, false);
+            var panel = _capturePromptPanel.GetComponent<RectTransform>();
+            panel.sizeDelta = new Vector2(340f, 50f);
+            var background = _capturePromptPanel.GetComponent<Image>();
+            background.color = new Color(0.035f, 0.07f, 0.09f, 0.94f);
+            background.raycastTarget = false;
+
+            var labelObject = new GameObject("Label", typeof(RectTransform), typeof(TextMeshProUGUI));
+            labelObject.transform.SetParent(panel, false);
+            var rect = labelObject.GetComponent<RectTransform>();
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.offsetMin = new Vector2(12f, 4f);
+            rect.offsetMax = new Vector2(-12f, -4f);
+            var label = labelObject.GetComponent<TextMeshProUGUI>();
+            label.text = capturePrompt;
+            label.alignment = TextAlignmentOptions.Center;
+            label.fontSize = 19f;
+            label.raycastTarget = false;
+        }
+
         private void SetCrosshairVisible(bool visible)
         {
-            if (_crosshairCanvas != null)
-                _crosshairCanvas.gameObject.SetActive(visible);
+            if (_crosshairImage != null && _crosshairImage.gameObject.activeSelf != visible)
+                _crosshairImage.gameObject.SetActive(visible);
         }
 
-        private static void ResolveDevices(out Keyboard keyboard, out Mouse mouse)
+        private void SetCapturePromptVisible(bool visible)
         {
-            keyboard = Keyboard.current;
-            mouse = Mouse.current;
-        }
-
-        private void HandleCursorLock(Keyboard keyboard, Mouse mouse)
-        {
-            if (keyboard.escapeKey.wasPressedThisFrame)
-            {
-                UnlockCursor();
-                return;
-            }
-
-            if (!_cursorLocked && mouse.leftButton.wasPressedThisFrame)
-            {
-                LockCursor();
-                _ignoreSelectionThisFrame = true;
-            }
-        }
-
-        private void HandleLook(Keyboard keyboard, Mouse mouse)
-        {
-            if (!_cursorLocked)
-                return;
-
-            Vector2 delta = mouse.delta.ReadValue();
-            _rotation.x += delta.x * lookSensitivity;
-            _rotation.y -= delta.y * lookSensitivity;
-            _rotation.y = Mathf.Clamp(_rotation.y, -89f, 89f);
-            transform.rotation = Quaternion.Euler(_rotation.y, _rotation.x, 0f);
-        }
-
-        private void HandleMovement(Keyboard keyboard)
-        {
-            if (HeldMoveModifierActive(keyboard))
-            {
-                HandleHeldKeyboardMove(keyboard);
-                ClampVerticalPosition();
-                return;
-            }
-
-            Vector3 move = Vector3.zero;
-            Vector3 forward = Vector3.ProjectOnPlane(transform.forward, Vector3.up).normalized;
-            Vector3 right = Vector3.ProjectOnPlane(transform.right, Vector3.up).normalized;
-
-            if (keyboard.wKey.isPressed) move += forward;
-            if (keyboard.sKey.isPressed) move -= forward;
-            if (keyboard.aKey.isPressed) move -= right;
-            if (keyboard.dKey.isPressed) move += right;
-            if (keyboard.spaceKey.isPressed) move += Vector3.up;
-            if (keyboard.cKey.isPressed) move -= Vector3.up;
-
-            if (move.sqrMagnitude > 1f)
-                move.Normalize();
-
-            float speed = moveSpeed;
-            if (keyboard.leftShiftKey.isPressed)
-                speed *= sprintMultiplier;
-            if (keyboard.leftCtrlKey.isPressed)
-                speed *= precisionMultiplier;
-
-            transform.position += move * speed * Time.deltaTime;
-            ClampVerticalPosition();
-        }
-
-        private void ClampVerticalPosition()
-        {
-            float minY = Mathf.Min(minVerticalPosition, maxVerticalPosition);
-            float maxY = Mathf.Max(minVerticalPosition, maxVerticalPosition);
-            Vector3 position = transform.position;
-            position.y = Mathf.Clamp(position.y, minY, maxY);
-            transform.position = position;
-        }
-
-        private bool HeldMoveModifierActive(Keyboard keyboard)
-        {
-            return _selectedInteractable != null
-                && (keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed);
-        }
-
-        private void HandleHeldKeyboardMove(Keyboard keyboard)
-        {
-            Vector3 direction = Vector3.zero;
-            if (keyboard.wKey.isPressed) direction += Vector3.forward;
-            if (keyboard.sKey.isPressed) direction -= Vector3.forward;
-            if (keyboard.dKey.isPressed) direction += Vector3.right;
-            if (keyboard.aKey.isPressed) direction -= Vector3.right;
-
-            if (direction.sqrMagnitude <= 0f)
-                return;
-
-            if (direction.sqrMagnitude > 1f)
-                direction.Normalize();
-
-            _holdLocalOffset += direction * heldKeyboardMoveSpeed * Time.deltaTime;
-            _holdLocalOffset.z = Mathf.Clamp(_holdLocalOffset.z, minHoldDistance, maxHoldDistance);
-        }
-
-        private void HandleZoom(Keyboard keyboard)
-        {
-            if (_camera == null)
-                return;
-
-            bool zooming = keyboard.zKey.isPressed;
-            float targetFov = zooming ? zoomFieldOfView : normalFieldOfView;
-            float t = 1f - Mathf.Exp(-zoomTransitionSpeed * Time.deltaTime);
-            _camera.fieldOfView = Mathf.Lerp(_camera.fieldOfView, targetFov, t);
-        }
-
-        private void UpdateInteractorPose(Keyboard keyboard, Mouse mouse)
-        {
-            if (_rayOrigin == null || _attachTransform == null)
-                return;
-
-            _rayOrigin.position = transform.position;
-            _rayOrigin.rotation = transform.rotation;
-
-            if (mouse != null)
-            {
-                float scroll = mouse.scroll.ReadValue().y;
-                if (Mathf.Abs(scroll) > 0.01f)
-                {
-                    _holdDistance = Mathf.Clamp(_holdDistance + scroll * scrollDistanceSpeed * 0.01f, minHoldDistance, maxHoldDistance);
-                    _holdLocalOffset.z = _holdDistance;
-                }
-            }
-
-            _holdDistance = Mathf.Clamp(_holdLocalOffset.z, minHoldDistance, maxHoldDistance);
-            _holdLocalOffset.z = _holdDistance;
-            _attachTransform.position = transform.TransformPoint(_holdLocalOffset);
-            _attachTransform.rotation = transform.rotation;
-        }
-
-        private void HandleDelete(Keyboard keyboard)
-        {
-            if (!keyboard.xKey.wasPressedThisFrame || _selectedInteractable != null)
-                return;
-
-            Atom atom = FindAimedAtom();
-            if (atom == null || IsStagedInChamber(atom))
-                return;
-
-            DeleteAtom(atom);
-        }
-
-        private void HandleSelection(Mouse mouse)
-        {
-            if (!_ignoreSelectionThisFrame && mouse.leftButton.wasPressedThisFrame && _cursorLocked && _selectedInteractable == null)
-                TryBeginSelection();
-
-            if (mouse.leftButton.wasReleasedThisFrame && _selectedInteractable != null)
-                EndSelection();
-        }
-
-        private void TryBeginSelection()
-        {
-            if (!TryFindInteractable(out var interactable, out var hit))
-                return;
-
-            if (interactable is not IXRSelectInteractable selectInteractable)
-                return;
-
-            _holdDistance = Mathf.Clamp(hit.distance, minHoldDistance, maxHoldDistance);
-            _holdLocalOffset = Vector3.forward * _holdDistance;
-            _attachTransform.position = transform.TransformPoint(_holdLocalOffset);
-            _attachTransform.rotation = transform.rotation;
-
-            _selectedInteractable = interactable;
-            _rayInteractor.StartManualInteraction(selectInteractable);
-
-            if (!_rayInteractor.IsSelecting(selectInteractable))
-            {
-                if (debugLog) Debug.LogWarning($"[MousePC] Selection prevented for {interactable.name}.", interactable);
-                _selectedInteractable = null;
-            }
-        }
-
-        private void EndSelection()
-        {
-            if (_selectedInteractable == null || _rayInteractor == null)
-                return;
-
-            _rayInteractor.EndManualInteraction();
-            _selectedInteractable = null;
-        }
-
-        private bool TryFindInteractable(out XRBaseInteractable interactable, out RaycastHit bestHit)
-        {
-            interactable = null;
-            bestHit = default;
-
-            Ray ray = new Ray(transform.position, transform.forward);
-            var hits = Physics.SphereCastAll(ray, deleteRayRadius, reachDistance, interactionMask, QueryTriggerInteraction.Collide);
-            if (hits == null || hits.Length == 0)
-                return false;
-
-            System.Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
-
-            for (int i = 0; i < hits.Length; i++)
-            {
-                Collider hitCollider = hits[i].collider;
-                if (hitCollider == null)
-                    continue;
-
-                var candidate = hitCollider.GetComponentInParent<XRBaseInteractable>();
-                if (candidate == null || !candidate.isActiveAndEnabled)
-                    continue;
-
-                interactable = candidate;
-                bestHit = hits[i];
-                return true;
-            }
-
-            return false;
-        }
-
-        private Atom FindAimedAtom()
-        {
-            Ray ray = new Ray(transform.position, transform.forward);
-            var hits = Physics.SphereCastAll(ray, deleteRayRadius, reachDistance, interactionMask, QueryTriggerInteraction.Ignore);
-            if (hits == null || hits.Length == 0)
-                return null;
-
-            System.Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
-            for (int i = 0; i < hits.Length; i++)
-            {
-                var atom = hits[i].collider != null ? hits[i].collider.GetComponentInParent<Atom>() : null;
-                if (atom != null)
-                    return atom;
-            }
-
-            return null;
+            if (_capturePromptPanel != null && _capturePromptPanel.activeSelf != visible)
+                _capturePromptPanel.SetActive(visible);
         }
 
         private static bool IsStagedInChamber(Atom atom)
@@ -442,25 +617,6 @@ namespace MolecularLab.Interaction
 
             if (debugLog) Debug.Log($"[MousePC] Deleted {atom.name}.", atom);
             Destroy(atom.gameObject);
-        }
-
-        private void LockCursor()
-        {
-            Cursor.lockState = CursorLockMode.Locked;
-            Cursor.visible = false;
-            _cursorLocked = true;
-        }
-
-        private void UnlockCursor()
-        {
-            Cursor.lockState = CursorLockMode.None;
-            Cursor.visible = true;
-            _cursorLocked = false;
-        }
-
-        private static float NormalizePitch(float xEuler)
-        {
-            return xEuler > 180f ? xEuler - 360f : xEuler;
         }
 
         private Sprite GetCrosshairSprite()

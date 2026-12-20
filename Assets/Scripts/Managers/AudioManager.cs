@@ -19,7 +19,7 @@ namespace MolecularLab.Managers
         [SerializeField, Range(0f, 1f)] private float ambientVolume = 0.35f;
         [SerializeField, Range(0f, 1f)] private float sfxVolume = 0.75f;
         
-        [Header("Pitch Variation (VR Fatigue Prevention)")]
+        [Header("Pitch Variation")]
         [SerializeField] private float minPitchOffset = 0.9f;
         [SerializeField] private float maxPitchOffset = 1.1f;
 
@@ -165,7 +165,7 @@ namespace MolecularLab.Managers
             source.volume = volume;
             source.pitch = Random.Range(minPitch, maxPitch);
 
-            // Configure premium 3D Spatial Audio settings for VR comfort
+            // Spatialize sounds at the point of interaction.
             source.spatialBlend = 1.0f; // 100% 3D spatialized sound
             source.rolloffMode = AudioRolloffMode.Logarithmic;
             source.minDistance = 0.5f;

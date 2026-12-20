@@ -1,0 +1,214 @@
+using System;
+using System.Collections.Generic;
+using MolecularLab.Chemistry;
+using UnityEngine;
+
+namespace MolecularLab.UI
+{
+    internal sealed class BenchGeometry
+    {
+        internal sealed class Atom
+        {
+            internal readonly ElementSO Element;
+            internal Vector3 Position;
+            internal float Radius;
+
+            internal Atom(ElementSO element)
+            {
+                Element = element;
+                Radius = element.AtomicNumber switch
+                {
+                    1 => 0.69f,
+                    17 => 1f,
+                    _ => Mathf.Clamp(0.53f + 5f * element.DisplayRadius, 0.64f, 1.12f)
+                };
+            }
+        }
+
+        internal readonly List<Atom> Atoms = new List<Atom>();
+        internal readonly List<(int first, int second)> Bonds = new List<(int, int)>();
+
+        internal BenchGeometry(IReadOnlyList<ElementSO> elements, bool bonded, float maxWidth, float maxHeight)
+        {
+            foreach (ElementSO element in elements)
+            {
+                if (element != null)
+                    Atoms.Add(new Atom(element));
+            }
+
+            if (Atoms.Count == 0)
+                return;
+
+            if (bonded && Atoms.Count > 1)
+            {
+                // Sort by atomic number so products look the same regardless of input order.
+                Atoms.Sort((a, b) => a.Element.AtomicNumber.CompareTo(b.Element.AtomicNumber));
+                if (Atoms.Count == 2)
+                    PositionPair();
+                else if (Matches("H", "H", "O") || Matches("O", "O", "S"))
+                    PositionBent();
+                else if (Matches("C", "O", "O"))
+                {
+                    PositionAround(0, 1, Vector3.left, 1.28f);
+                    PositionAround(0, 2, Vector3.right, 1.28f);
+                }
+                else if (Matches("H", "H", "H", "N"))
+                    PositionPyramid();
+                else if (Matches("H", "H", "H", "H", "C"))
+                    PositionTetrahedron();
+                else if (Matches("H", "H", "C", "O", "O", "O"))
+                    PositionCarbonicAcid();
+                else if (Atoms.Count == 24 && Atoms[0].Element.Symbol == "H" && Atoms[11].Element.Symbol == "H"
+                    && Atoms[12].Element.Symbol == "C" && Atoms[17].Element.Symbol == "C"
+                    && Atoms[18].Element.Symbol == "O" && Atoms[23].Element.Symbol == "O")
+                    PositionGlucose();
+                else
+                    PositionGrid(maxWidth / maxHeight);
+
+            }
+            else
+            {
+                PositionGrid(maxWidth / maxHeight);
+            }
+
+            CenterAndFit(maxWidth, maxHeight);
+        }
+
+        private bool Matches(params string[] symbols)
+        {
+            if (Atoms.Count != symbols.Length)
+                return false;
+
+            for (int i = 0; i < symbols.Length; i++)
+            {
+                if (!string.Equals(Atoms[i].Element.Symbol, symbols[i], StringComparison.Ordinal))
+                    return false;
+            }
+            return true;
+        }
+
+        private void PositionPair()
+        {
+            bool hydrogenChloride = Matches("H", "Cl");
+            Vector3 direction = hydrogenChloride ? new Vector3(1f, 0.23f, 0f) : new Vector3(1f, 0.14f, 0f);
+            PositionAround(0, 1, direction, hydrogenChloride ? 1.22f : 1.3f);
+        }
+
+        private void PositionBent()
+        {
+            float halfAngle = Atoms[2].Element.AtomicNumber == 8 ? 52.25f : 59.75f;
+            float angle = halfAngle * Mathf.Deg2Rad;
+            float horizontal = Mathf.Sin(angle);
+            float vertical = -Mathf.Cos(angle);
+            PositionAround(2, 0, new Vector3(-horizontal, vertical, 0f), 1.33f);
+            PositionAround(2, 1, new Vector3(horizontal, vertical, 0f), 1.33f);
+        }
+
+        private void PositionPyramid()
+        {
+            Quaternion tilt = Quaternion.AngleAxis(-17f, Vector3.right);
+            PositionAround(3, 0, tilt * new Vector3(-0.84f, 0.48f, -0.26f), 1.32f);
+            PositionAround(3, 1, tilt * new Vector3(0.84f, 0.48f, -0.26f), 1.32f);
+            PositionAround(3, 2, tilt * new Vector3(0f, -0.97f, -0.26f), 1.32f);
+        }
+
+        private void PositionTetrahedron()
+        {
+            // Alternating cube corners form a tetrahedron and expose all five labels.
+            PositionAround(4, 0, new Vector3(-1f, 1f, 1f), 1.43f);
+            PositionAround(4, 1, new Vector3(1f, 1f, -1f), 1.43f);
+            PositionAround(4, 2, new Vector3(-1f, -1f, -1f), 1.43f);
+            PositionAround(4, 3, new Vector3(1f, -1f, 1f), 1.43f);
+        }
+
+        private void PositionCarbonicAcid()
+        {
+            var left = new Vector3(-0.87f, -0.50f, 0f);
+            var right = new Vector3(0.87f, -0.50f, 0f);
+            PositionAround(2, 3, left, 1.33f);
+            PositionAround(2, 4, right, 1.33f);
+            PositionAround(2, 5, Vector3.up, 1.33f);
+            PositionAround(3, 0, new Vector3(-1f, 0.24f, -0.22f), 1.25f);
+            PositionAround(4, 1, new Vector3(1f, 0.24f, 0.22f), 1.25f);
+        }
+
+        private void PositionGlucose()
+        {
+            // Display the open-chain form. The first carbon has a carbonyl O and no OH hydrogen.
+            const int firstCarbon = 12;
+            const int firstOxygen = 18;
+            int hydrogen = 0;
+            for (int i = 0; i < 6; i++)
+            {
+                int carbon = firstCarbon + i;
+                int oxygen = firstOxygen + i;
+                float zigzag = i % 2 == 0 ? 0.28f : -0.28f;
+                Atoms[carbon].Position = new Vector3(i * 2.5f, zigzag, zigzag);
+                if (i > 0)
+                    Bonds.Add((carbon - 1, carbon));
+
+                PositionAround(carbon, oxygen, new Vector3(0f, 1f, 0.24f), 1.25f);
+                PositionAround(carbon, hydrogen++, new Vector3(0f, -1f, 0.18f), 1.25f);
+                if (i > 0)
+                    PositionAround(oxygen, hydrogen++, new Vector3(0f, 1f, -0.18f), 1.25f);
+            }
+
+            PositionAround(firstCarbon + 5, hydrogen, new Vector3(1f, -0.22f, 0f), 1.25f);
+        }
+
+        private void PositionGrid(float aspect)
+        {
+            // Composition alone does not specify a bond graph for an arbitrary compound.
+            int columns = Mathf.Clamp(Mathf.CeilToInt(Mathf.Sqrt(Atoms.Count * aspect)), 1, Atoms.Count);
+            for (int i = 0; i < Atoms.Count; i++)
+            {
+                int row = i / columns;
+                int rowColumns = Mathf.Min(columns, Atoms.Count - row * columns);
+                float column = i % columns - (rowColumns - 1) * 0.5f;
+                Atoms[i].Position = new Vector3(column * 2.54f, row * -2.54f, 0f);
+            }
+        }
+
+        private void PositionAround(int center, int outer, Vector3 direction, float gapScale)
+        {
+            float distance = (Atoms[center].Radius + Atoms[outer].Radius) * gapScale;
+            Atoms[outer].Position = Atoms[center].Position + direction.normalized * distance;
+            Bonds.Add((center, outer));
+        }
+
+        private void CenterAndFit(float maxWidth, float maxHeight)
+        {
+            Vector3 minimum = Vector3.positiveInfinity;
+            Vector3 maximum = Vector3.negativeInfinity;
+            foreach (Atom atom in Atoms)
+            {
+                var radius = Vector3.one * atom.Radius;
+                minimum = Vector3.Min(minimum, atom.Position - radius);
+                maximum = Vector3.Max(maximum, atom.Position + radius);
+            }
+
+            Vector3 center = (minimum + maximum) * 0.5f;
+            Vector3 size = maximum - minimum;
+            float width = size.x;
+            float height = size.y;
+
+            // Reserve room for the largest projected center shifts from the idle rotation.
+            foreach (Atom atom in Atoms)
+            {
+                Vector3 offset = atom.Position - center;
+                float x = Mathf.Abs(offset.x);
+                float y = Mathf.Abs(offset.y);
+                float z = Mathf.Abs(offset.z);
+                width = Mathf.Max(width, 2f * (x + atom.Radius + y * 0.036f + z * 0.123f));
+                height = Mathf.Max(height, 2f * (y + atom.Radius + x * 0.025f + z * 0.088f));
+            }
+
+            float scale = Mathf.Min(maxWidth / width, maxHeight / height);
+            foreach (Atom atom in Atoms)
+            {
+                atom.Position = (atom.Position - center) * scale;
+                atom.Radius *= scale;
+            }
+        }
+    }
+}

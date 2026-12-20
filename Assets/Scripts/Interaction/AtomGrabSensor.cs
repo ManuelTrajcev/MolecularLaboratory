@@ -1,321 +1,233 @@
 using System.Collections.Generic;
 using MolecularLab.Chemistry;
 using MolecularLab.Managers;
-using MolecularLab.UI;
 using UnityEngine;
-using UnityEngine.XR.Interaction.Toolkit;
-using UnityEngine.XR.Interaction.Toolkit.Interactables;
 
 namespace MolecularLab.Interaction
 {
     [RequireComponent(typeof(Atom))]
-    [RequireComponent(typeof(XRGrabInteractable))]
     public class AtomGrabSensor : MonoBehaviour
     {
         [SerializeField] private bool debugLog = false;
 
         private Atom _atom;
-        private XRGrabInteractable _grab;
-        private Collider[] _myColliders;
-        private readonly List<Atom> _draggedMoleculeAtoms = new List<Atom>();
-        private readonly Dictionary<Atom, Vector3> _dragOffsets = new Dictionary<Atom, Vector3>();
-        private Vector3 _dragAnchorStart;
-        private Quaternion _dragAnchorRotationStart;
-        private Quaternion _dragControllerRotationStart;
-        private Transform _dragControllerTransform;
-        private bool _draggingWholeMolecule;
-        private bool _wasDraggingWholeMolecule;
+        private AtomGrabSensor _grabOwner;
+        private Vector3 _startPosition;
+        private Quaternion _startRotation;
+        private readonly List<HeldAtom> _heldAtoms = new List<HeldAtom>();
+        private readonly List<(Collider Held, Collider Other)> _ignoredCollisions =
+            new List<(Collider Held, Collider Other)>();
 
-        public bool IsDraggingWholeMolecule => _draggingWholeMolecule;
+        public bool IsHeld => _grabOwner != null;
+        public bool IsDraggingWholeMolecule => IsHeld && _grabOwner._heldAtoms.Count > 1;
+
+        private struct HeldAtom
+        {
+            public Atom Atom;
+            public AtomGrabSensor Sensor;
+            public Rigidbody Body;
+            public Vector3 Position;
+            public Quaternion Rotation;
+            public bool WasKinematic;
+            public RigidbodyInterpolation Interpolation;
+        }
 
         private void Awake()
         {
             _atom = GetComponent<Atom>();
-            _grab = GetComponent<XRGrabInteractable>();
-            _myColliders = GetComponentsInChildren<Collider>(true);
-
-            if (debugLog) Debug.Log($"[AtomGrabSensor] {name}: {_myColliders.Length} колидери кеширани");
-        }
-
-        private void OnEnable()
-        {
-            _grab.selectEntered.AddListener(OnSelectEntered);
-            _grab.selectExited.AddListener(OnSelectExited);
         }
 
         private void OnDisable()
         {
-            _grab.selectEntered.RemoveListener(OnSelectEntered);
-            _grab.selectExited.RemoveListener(OnSelectExited);
+            if (_grabOwner != null)
+                _grabOwner.CancelGrab();
         }
 
-        // ─── Grab ─────────────────────────────────────────────────────────────
-
-        private void OnSelectEntered(SelectEnterEventArgs args)
+        public bool TryGrab()
         {
-            if (debugLog) Debug.Log($"[AtomGrabSensor] {name}: ЗГРАБЕН");
+            if (!isActiveAndEnabled || IsHeld || _heldAtoms.Count != 0)
+                return false;
 
-            _dragAnchorStart = transform.position;
-            SetIgnoreCollisionWithOtherAtoms(true);
-            BeginMoleculeDragIfNeeded(args);
-            _wasDraggingWholeMolecule = _draggingWholeMolecule;
-        }
-
-        // ─── Release ──────────────────────────────────────────────────────────
-
-        private void OnSelectExited(SelectExitEventArgs args)
-        {
-            if (debugLog) Debug.Log($"[AtomGrabSensor] {name}: ПУШТЕН");
-
-            _atom.Freeze();
-            EndMoleculeDrag();
-            SetIgnoreCollisionWithOtherAtoms(false);
-
-            if (_wasDraggingWholeMolecule)
+            var atoms = Molecule.BuildFrom(_atom).Atoms;
+            foreach (var atom in atoms)
             {
-                var chamber = FindFirstObjectByType<ReactionChamber>();
-                if (chamber != null)
-                {
-                    var result = chamber.TryAcceptReleasedMolecule(_atom);
-                    if (result == ReactionChamber.ChamberAcceptResult.Accepted)
-                    {
-                        _draggedMoleculeAtoms.Clear();
-                        _dragOffsets.Clear();
-                        _wasDraggingWholeMolecule = false;
-                        return;
-                    }
-
-                    if (result == ReactionChamber.ChamberAcceptResult.Rejected)
-                    {
-                        RestoreDraggedMoleculeToGrabStart();
-                        _draggedMoleculeAtoms.Clear();
-                        _dragOffsets.Clear();
-                        _wasDraggingWholeMolecule = false;
-                        return;
-                    }
-                }
+                if (atom.TryGetComponent<AtomGrabSensor>(out var sensor) &&
+                    (!sensor.isActiveAndEnabled || sensor.IsHeld))
+                    return false;
             }
 
-            if (TryAcceptReleasedTaggedMolecule())
+            _startPosition = transform.position;
+            _startRotation = transform.rotation;
+            foreach (var atom in atoms)
+            {
+                var body = atom.GetComponent<Rigidbody>();
+                atom.TryGetComponent<AtomGrabSensor>(out var sensor);
+                _heldAtoms.Add(new HeldAtom
+                {
+                    Atom = atom,
+                    Sensor = sensor,
+                    Body = body,
+                    Position = atom.transform.position,
+                    Rotation = atom.transform.rotation,
+                    WasKinematic = body.isKinematic,
+                    Interpolation = body.interpolation,
+                });
+
+                if (sensor != null)
+                    sensor._grabOwner = this;
+                if (!body.isKinematic)
+                    atom.Freeze();
+                body.isKinematic = true;
+                body.interpolation = RigidbodyInterpolation.None;
+            }
+
+            IgnoreOtherAtomCollisions(atoms);
+            if (debugLog)
+                Debug.Log($"[AtomGrabSensor] Grabbed {name} ({_heldAtoms.Count} atoms)", this);
+            return true;
+        }
+
+        public void MoveHeld(Vector3 position, Quaternion rotation)
+        {
+            if (_grabOwner != this)
                 return;
 
-            _draggedMoleculeAtoms.Clear();
-            _dragOffsets.Clear();
-            _wasDraggingWholeMolecule = false;
-
-            var smallChamber = FindFirstObjectByType<SmallMoleculeChamber>();
-            if (smallChamber != null && Molecule.BuildFrom(_atom).Atoms.Count == 1)
+            Quaternion delta = rotation * Quaternion.Inverse(_startRotation);
+            foreach (var held in _heldAtoms)
             {
-                var smallResult = smallChamber.TryAcceptReleasedAtom(_atom);
-                if (smallResult == SmallMoleculeChamber.SmallChamberAcceptResult.Accepted)
-                {
-                    return;
-                }
-
-                if (smallResult == SmallMoleculeChamber.SmallChamberAcceptResult.Rejected)
-                {
-                    SetAtomWorldPosition(_atom, _dragAnchorStart);
-                    _atom.Freeze();
-                    return;
-                }
+                SetPose(held, position + delta * (held.Position - _startPosition), delta * held.Rotation);
             }
-
-            // If released inside the reaction chamber trigger bounds, play the spatialized place down sound
-            var chamberInstance = FindFirstObjectByType<ReactionChamber>();
-            if (chamberInstance != null)
-            {
-                var chamberCol = chamberInstance.GetComponent<Collider>();
-                if (chamberCol != null && chamberCol.bounds.Contains(transform.position))
-                {
-                    if (AudioManager.Instance != null)
-                    {
-                        AudioManager.Instance.PlayPlaceDown(transform.position);
-                    }
-                }
-            }
-
-            _draggedMoleculeAtoms.Clear();
-            _dragOffsets.Clear();
-            _wasDraggingWholeMolecule = false;
-
-            if (debugLog)
-                Debug.Log($"[AtomGrabSensor] {name}: Пуштен надвор од chamber — нема автоматско формирање врски");
         }
 
-        private bool TryAcceptReleasedTaggedMolecule()
+        public void Release()
         {
-            if (ResolveTag(_atom) == null)
-                return false;
+            if (_grabOwner != this)
+                return;
 
+            // End the grab before staging, since chambers disable the sensors on accepted atoms.
+            EndGrab();
+
+            if (TryPlaceInChamber() && debugLog)
+                Debug.Log($"[AtomGrabSensor] Placed {name} in a chamber", this);
+
+            _heldAtoms.Clear();
+        }
+
+        public void CancelGrab()
+        {
+            if (_grabOwner != this)
+                return;
+
+            RestoreStartPose();
+            EndGrab();
+            _heldAtoms.Clear();
+        }
+
+        private bool TryPlaceInChamber()
+        {
             var chamber = FindFirstObjectByType<ReactionChamber>();
-            if (chamber == null)
-                return false;
-
-            var result = chamber.TryAcceptReleasedMolecule(_atom);
-            if (result == ReactionChamber.ChamberAcceptResult.Accepted)
+            if (chamber != null && (_heldAtoms.Count > 1 || HasCompoundTag()))
             {
-                _draggedMoleculeAtoms.Clear();
-                _dragOffsets.Clear();
-                _wasDraggingWholeMolecule = false;
-                return true;
+                var result = chamber.TryAcceptReleasedMolecule(_atom);
+                if (result == ReactionChamber.ChamberAcceptResult.Rejected)
+                {
+                    RestoreStartPose();
+                    return false;
+                }
+                if (result == ReactionChamber.ChamberAcceptResult.Accepted)
+                    return true;
             }
 
-            if (result == ReactionChamber.ChamberAcceptResult.Rejected)
+            var smallChamber = FindFirstObjectByType<SmallMoleculeChamber>();
+            if (smallChamber != null && _heldAtoms.Count == 1)
             {
-                SetAtomWorldPosition(_atom, _dragAnchorStart);
-                _atom.Freeze();
-                _draggedMoleculeAtoms.Clear();
-                _dragOffsets.Clear();
-                _wasDraggingWholeMolecule = false;
-                return true;
+                var result = smallChamber.TryAcceptReleasedAtom(_atom);
+                if (result == SmallMoleculeChamber.SmallChamberAcceptResult.Rejected)
+                {
+                    RestoreStartPose();
+                    return false;
+                }
+                if (result == SmallMoleculeChamber.SmallChamberAcceptResult.Accepted)
+                    return true;
             }
+
+            if (chamber != null && chamber.GetComponent<Collider>().bounds.Contains(transform.position))
+                AudioManager.Instance?.PlayPlaceDown(transform.position);
 
             return false;
         }
 
-        private void LateUpdate()
+        private bool HasCompoundTag()
         {
-            if (!_draggingWholeMolecule) return;
-
-            Quaternion rotationDelta = GetCurrentDragRotationDelta();
-            Vector3 anchorPosition = transform.position;
-            for (int i = 0; i < _draggedMoleculeAtoms.Count; i++)
-            {
-                var other = _draggedMoleculeAtoms[i];
-                if (other == null || other == _atom) continue;
-                SetAtomWorldPosition(other, anchorPosition + rotationDelta * _dragOffsets[other]);
-            }
+            return _atom.TryGetComponent<MoleculeTag>(out var tag) && tag.Compound != null;
         }
 
-        // ─── Молекуларно влечење ─────────────────────────────────────────────
-
-        private void BeginMoleculeDragIfNeeded(SelectEnterEventArgs args)
+        private void RestoreStartPose()
         {
-            _draggedMoleculeAtoms.Clear();
-            _dragOffsets.Clear();
-            _draggingWholeMolecule = false;
-            _dragControllerTransform = args?.interactorObject?.transform;
-            _dragAnchorRotationStart = transform.rotation;
-            _dragControllerRotationStart = _dragControllerTransform != null ? _dragControllerTransform.rotation : transform.rotation;
-
-            if (_atom.Bonds.Count == 0) return;
-
-            var molecule = Molecule.BuildFrom(_atom);
-            if (molecule.Atoms.Count <= 1) return;
-
-            _dragAnchorStart = transform.position;
-            for (int i = 0; i < molecule.Atoms.Count; i++)
-            {
-                var atom = molecule.Atoms[i];
-                if (atom == null) continue;
-                _draggedMoleculeAtoms.Add(atom);
-                _dragOffsets[atom] = atom.transform.position - _dragAnchorStart;
-                atom.Freeze();
-            }
-
-            _draggingWholeMolecule = true;
-
-            if (debugLog)
-                Debug.Log($"[AtomGrabSensor] {name}: Влечење на цела молекула ({_draggedMoleculeAtoms.Count} атоми)");
+            foreach (var held in _heldAtoms)
+                SetPose(held, held.Position, held.Rotation);
         }
 
-        private void EndMoleculeDrag()
+        private static void SetPose(HeldAtom held, Vector3 position, Quaternion rotation)
         {
-            if (!_draggingWholeMolecule)
-            {
-                _draggedMoleculeAtoms.Clear();
-                _dragOffsets.Clear();
-                _dragControllerTransform = null;
+            if (held.Body == null)
                 return;
-            }
 
-            for (int i = 0; i < _draggedMoleculeAtoms.Count; i++)
-            {
-                var atom = _draggedMoleculeAtoms[i];
-                if (atom != null) atom.Freeze();
-            }
-
-            _draggingWholeMolecule = false;
-            _dragControllerTransform = null;
+            held.Body.position = position;
+            held.Body.rotation = rotation;
+            held.Body.transform.SetPositionAndRotation(position, rotation);
         }
 
-        private Quaternion GetCurrentDragRotationDelta()
+        private void EndGrab()
         {
-            Quaternion current = _dragControllerTransform != null ? _dragControllerTransform.rotation : transform.rotation;
-            Quaternion start = _dragControllerTransform != null ? _dragControllerRotationStart : _dragAnchorRotationStart;
-            return current * Quaternion.Inverse(start);
-        }
-
-        private static void SetAtomWorldPosition(Atom atom, Vector3 position)
-        {
-            atom.transform.position = position;
-            if (atom.TryGetComponent<Rigidbody>(out var rb))
+            foreach (var held in _heldAtoms)
             {
-                rb.position = position;
-                rb.linearVelocity = Vector3.zero;
-                rb.angularVelocity = Vector3.zero;
-            }
-        }
-
-        private void RestoreDraggedMoleculeToGrabStart()
-        {
-            for (int i = 0; i < _draggedMoleculeAtoms.Count; i++)
-            {
-                var atom = _draggedMoleculeAtoms[i];
-                if (atom == null) continue;
-                if (!_dragOffsets.TryGetValue(atom, out var offset)) continue;
-                SetAtomWorldPosition(atom, _dragAnchorStart + offset);
-                atom.Freeze();
-            }
-        }
-
-        private static MoleculeTag ResolveTag(Atom atom)
-        {
-            if (atom == null)
-                return null;
-
-            var snap = Molecule.BuildFrom(atom);
-            for (int i = 0; i < snap.Atoms.Count; i++)
-            {
-                var tag = snap.Atoms[i] != null ? snap.Atoms[i].GetComponent<MoleculeTag>() : null;
-                if (tag != null && tag.Compound != null)
-                    return tag;
-            }
-
-            return null;
-        }
-
-        // ─── Колидери ─────────────────────────────────────────────────────────
-
-        private void SetIgnoreCollisionWithOtherAtoms(bool ignore)
-        {
-            if (_myColliders == null) return;
-
-            var allAtoms = Atom.AllAtoms;
-            int pairs = 0;
-
-            for (int k = 0; k < allAtoms.Count; k++)
-            {
-                var other = allAtoms[k];
-                if (other == null || other == _atom) continue;
-
-                var otherColliders = other.GetComponentsInChildren<Collider>(true);
-                for (int i = 0; i < _myColliders.Length; i++)
+                if (held.Sensor != null)
+                    held.Sensor._grabOwner = null;
+                if (held.Body != null)
                 {
-                    var mine = _myColliders[i];
-                    if (mine == null || !mine.enabled) continue;
-                    for (int j = 0; j < otherColliders.Length; j++)
-                    {
-                        var oc = otherColliders[j];
-                        if (oc == null || !oc.enabled) continue;
-                        Physics.IgnoreCollision(mine, oc, ignore);
-                        pairs++;
-                    }
+                    held.Body.isKinematic = held.WasKinematic;
+                    held.Body.interpolation = held.Interpolation;
+                    if (!held.WasKinematic)
+                        held.Atom.Freeze();
                 }
             }
 
-            if (debugLog)
-                Debug.Log($"[AtomGrabSensor] {name}: {(ignore ? "Игнорирани" : "Вратени")} {pairs} пар(ови) колидери");
+            foreach (var pair in _ignoredCollisions)
+            {
+                if (pair.Held != null && pair.Other != null)
+                    Physics.IgnoreCollision(pair.Held, pair.Other, false);
+            }
+
+            _ignoredCollisions.Clear();
+        }
+
+        private void IgnoreOtherAtomCollisions(List<Atom> heldAtoms)
+        {
+            var heldColliders = new List<Collider>();
+            foreach (var atom in heldAtoms)
+                heldColliders.AddRange(atom.GetComponentsInChildren<Collider>());
+
+            foreach (var other in Atom.AllAtoms)
+            {
+                if (other == null || heldAtoms.Contains(other))
+                    continue;
+
+                foreach (var otherCollider in other.GetComponentsInChildren<Collider>())
+                {
+                    if (!otherCollider.enabled)
+                        continue;
+
+                    foreach (var heldCollider in heldColliders)
+                    {
+                        if (!heldCollider.enabled || Physics.GetIgnoreCollision(heldCollider, otherCollider))
+                            continue;
+
+                        Physics.IgnoreCollision(heldCollider, otherCollider);
+                        _ignoredCollisions.Add((heldCollider, otherCollider));
+                    }
+                }
+            }
         }
     }
 }
