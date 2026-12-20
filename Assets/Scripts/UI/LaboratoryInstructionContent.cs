@@ -11,7 +11,7 @@ namespace MolecularLab.UI
             + "3. Drop atoms into the Small Molecule Chamber.\n"
             + "4. Move completed molecules to the Reaction Chamber.\n\n"
             + "Aim at a chamber to line up a drop. Hold Ctrl to place manually.\n"
-            + "Incorrect pieces return. Use Reset to restart or Next to continue.";
+            + "Use Reset to restart. After a reaction, choose Play, Replay or Levels.";
 
         public const string MouseControlsText =
             "<b>Move and look</b>\n"

@@ -1,6 +1,6 @@
 # Guided laboratory
 
-[First reaction video](FirstReaction.mp4) · [Assembly view](UnityBench.png) · [Result view](UnityResult.png) · [Original concepts](Concept.md)
+[First reaction video](FirstReaction.mp4) · [Assembly view](UnityBench.png) · [Completion screen](../LevelCompletion/Implementation.md) · [Original concepts](Concept.md)
 
 From **Enter Lab**, [choose a level](../LevelSelection/Implementation.md) and press **Play** to open [the guided bench](../../Assets/Scenes/Laboratory%20-%20new%20models.unity). Use **Levels** to return to the selector. The main menu’s illustrated guide teaches the bench shortcuts. Press **Y** and choose **Explore lab** to use the first-person room. Press **B** to come back. Switching modes starts the current level over.
 
@@ -39,7 +39,9 @@ Erase COMPLETELY the following UI elements and fill in matching background behin
 Exactly THREE texts remain in the full frame: "Periodic Table" on the empty terminal, "Small Molecule Chamber" on middle platform, and "Reaction Chamber" on the right. No added marks. This must be a pixel-matched wide clean plate.
 ```
 
-### ResultBench.png
+### Original ResultBench.png
+
+The [completion design](../LevelCompletion/Implementation.md) supersedes this earlier result artwork.
 
 ```text
 Precise production inpaint for a Unity game, make this 16:9 image into an EMPTY background art layer. Keep this same composition and size and lighting. Preserve the same exact bright lab, wood tabletop, foreground leaves, pencil and notebook, test tubes, teal cabinets and windows. Keep the large centered projector EXACTLY where it is with its glowing turquoise concentric cyan rings and upward teal glow beams and lovely specks of light. Keep the existing dark teal physical label on the front of the main device, exact spelling "Reaction Chamber".

@@ -98,6 +98,7 @@ namespace MolecularLab.UI
 
             _level = level;
             ClearChildren();
+            if (_panelRoot != null) _panelRoot.gameObject.SetActive(level != null);
             if (level == null) return;
 
             if (TMP_Settings.defaultFontAsset == null)

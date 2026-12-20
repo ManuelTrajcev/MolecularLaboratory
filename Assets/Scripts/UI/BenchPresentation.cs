@@ -14,16 +14,20 @@ namespace MolecularLab.UI
         private const int ModelLayer = 30;
         private readonly Camera _camera;
         private readonly Material _backdrop;
+        private readonly CompletionCelebration _celebration;
         private readonly Texture2D _atlas;
         private readonly Shader _shader;
         private readonly TMP_FontAsset _font;
         private readonly Transform _root;
         private readonly List<Transform> _staged = new();
-        private readonly List<Transform> _results = new();
+        private readonly List<(Transform Model, Vector3 Center)> _results = new();
+        private Transform _productGroup;
         private Transform _small;
         private Transform _held;
         private float _reveal;
         private float _builtAt;
+        private float _productsShownAt;
+        private bool _reduceMotion;
 
         public BenchPresentation(Transform parent, Texture2D bench, Texture2D results, Shader backdrop,
             Texture2D atlas, Shader atomShader, TMP_FontAsset font)
@@ -56,6 +60,18 @@ namespace MolecularLab.UI
             renderer.sharedMaterial = _backdrop;
             renderer.shadowCastingMode = ShadowCastingMode.Off;
             renderer.receiveShadows = false;
+
+            // Put the ribbons between the backdrop and atoms so labels always stay readable.
+            var effects = new GameObject("Celebration", typeof(RectTransform), typeof(Canvas)) { layer = ModelLayer };
+            effects.transform.SetParent(_root, false);
+            var canvas = effects.GetComponent<Canvas>();
+            canvas.renderMode = RenderMode.WorldSpace;
+            canvas.worldCamera = _camera;
+            effects.transform.localPosition = Vector3.forward * 400;
+            var confetti = BenchHud.Box(effects.transform, "Confetti", 0, 0, 1672, 941);
+            confetti.gameObject.layer = ModelLayer;
+            _celebration = confetti.gameObject.AddComponent<CompletionCelebration>();
+            _celebration.gameObject.SetActive(false);
         }
 
         public void SetActive(bool active) => _root.gameObject.SetActive(active);
@@ -65,8 +81,11 @@ namespace MolecularLab.UI
         {
             Release();
             Remove(_small);
-            foreach (var model in _results) Remove(model);
+            _small = null;
+            Remove(_productGroup);
+            _productGroup = null;
             _results.Clear();
+            _celebration.gameObject.SetActive(false);
             foreach (var model in _staged) Remove(model);
             _staged.Clear();
             _reveal = 0;
@@ -108,36 +127,73 @@ namespace MolecularLab.UI
             _staged.Add(Model(atoms, true, width - 8, height - 6, x, 528 - (i / columns + 0.5f) * height));
         }
 
-        public void ShowProducts(LevelSO level)
+        public void ShowProducts(LevelSO level, bool reduceMotion)
         {
             Reset();
-            var outputs = level.Stage2.Outputs;
-            int count = 0;
-            foreach (var item in outputs) count += item.count;
-            foreach (var item in outputs)
+            _reduceMotion = reduceMotion;
+            var products = new List<(string Formula, List<ElementSO> Atoms)>();
+            foreach (var item in level.Stage2.Outputs)
             {
+                if (!item.compound) continue;
                 var atoms = new List<ElementSO>();
                 foreach (var input in item.compound.Inputs)
                     for (int k = 0; k < input.count; k++) atoms.Add(input.element);
                 for (int n = 0; n < item.count; n++)
-                {
-                    int i = _results.Count;
-                    float w = Mathf.Min(426, 1122f / count);
-                    float x = 836 + (i - (count - 1) * 0.5f) * w;
-                    float y = atoms.Count > 2 ? 378 : 362;
-                    float h = 253;
-                    if (count > 4)
-                    {
-                        // Glucose sits beside two rows of oxygen molecules.
-                        bool large = atoms.Count > 2;
-                        w = large ? 500 : 187;
-                        h = large ? 270 : 110;
-                        x = large ? 600 : 925 + (n % 3) * 190;
-                        y = large ? 376 : 301 + (n / 3) * 139;
-                    }
-                    _results.Add(Model(atoms, true, w - 28, h, x, y));
-                }
+                    products.Add((item.compound.Formula, atoms));
             }
+
+            if (products.Count == 0) return;
+            bool carbonDioxidePair = products.Count == 2 && products[0].Formula == "CO2" && products[1].Formula == "CO2";
+            bool rust = products.TrueForAll(product => product.Formula == "Fe2O3");
+            int glucose = products.Count == 7 ? products.FindIndex(product => product.Formula == "C6H12O6") : -1;
+            _productGroup = new GameObject(rust ? "Rust formula units" : "Reaction products").transform;
+            _productGroup.SetParent(_root, false);
+            _productsShownAt = Time.unscaledTime;
+            _celebration.gameObject.SetActive(true);
+            _celebration.Play(reduceMotion);
+
+            for (int i = 0; i < products.Count; i++)
+            {
+                var (formula, atoms) = products[i];
+                var (x, y, width, height) = ProductPlacement(i, products.Count, carbonDioxidePair, rust, glucose);
+                Transform model = Model(atoms, formula != "Fe2O3", width, height, x, y, _productGroup,
+                    $"Product {i + 1}: {formula}");
+                if (reduceMotion) model.GetComponent<BenchModel>().enabled = false;
+                else model.localScale = Vector3.one * 0.001f;
+                _results.Add((model, model.localPosition));
+            }
+        }
+
+        private static (float x, float y, float width, float height) ProductPlacement(int index, int count,
+            bool carbonDioxidePair, bool rust, int glucose)
+        {
+            // The geometry fit reserves a few pixels for the idle tilt.
+            if (carbonDioxidePair)
+                return index == 0 ? (1055f, 238f, 410f, 223f) : (1270f, 386f, 410f, 223f);
+
+            if (glucose >= 0)
+            {
+                if (index == glucose) return (1175f, 208f, 580f, 178f);
+                int oxygen = index < glucose ? index : index - 1;
+                return (980f + oxygen % 3 * 195f, 346f + oxygen / 3 * 91f, 150f, 72f);
+            }
+
+            if (count == 1) return (1175f, 300f, 490f, 300f);
+            if (count == 2 && rust)
+                return (index == 0 ? 1028f : 1322f, 302f, 264f, 235f);
+            if (count == 2)
+                return index == 0 ? (1030f, 221f, 300f, 212f) : (1320f, 371f, 300f, 212f);
+            if (count == 3)
+                return index == 0 ? (1175f, 210f, 370f, 180f) : (1020f + (index - 1) * 310f, 388f, 266f, 166f);
+
+            int columns = count == 4 ? 2 : 3;
+            int rows = Mathf.CeilToInt((float)count / columns);
+            int row = index / columns;
+            int itemsInRow = Mathf.Min(columns, count - row * columns);
+            float cellWidth = 630f / columns;
+            float cellHeight = 374f / rows;
+            return (1175f + (index % columns - (itemsInRow - 1) * 0.5f) * cellWidth,
+                113f + (row + 0.5f) * cellHeight, cellWidth - 20f, cellHeight - 20f);
         }
 
         public void Tick(Vector2 pointer, int target, bool completed)
@@ -150,13 +206,20 @@ namespace MolecularLab.UI
                 _small.localScale = Vector3.one * (1 - .21f * Mathf.Cos(t * 5) * (1-t));
             }
             if (_held) _held.localPosition = World(pointer.x, pointer.y, -370);
-            if (completed)
+            if (completed && _reduceMotion) _reveal = 1;
+            else if (completed)
             {
                 _reveal = Mathf.Min(1, _reveal + Time.unscaledDeltaTime * 2.4f);
+                float elapsed = Time.unscaledTime - _productsShownAt;
                 for (int i = 0; i < _results.Count; i++)
                 {
-                    float t = Mathf.Clamp01((_reveal - 0.15f - i * 0.025f) * 1.8f);
-                    _results[i].localScale = Vector3.one * Mathf.Max(0.001f, Mathf.SmoothStep(0, 1, t));
+                    var (model, center) = _results[i];
+                    float t = Mathf.Clamp01((elapsed - 0.09f - i * 0.037f) / 0.36f);
+                    float remaining = 1 - t;
+                    float scale = 1 - remaining * remaining * remaining;
+                    float floatHeight = Mathf.Sin(elapsed * 1.5f + i * 0.8f) * 5f;
+                    model.localScale = Vector3.one * Mathf.Max(0.001f, scale);
+                    model.localPosition = center + Vector3.up * (floatHeight * t - 30f * remaining);
                 }
             }
             _backdrop.SetFloat("_Reveal", Mathf.SmoothStep(0, 1, _reveal));
@@ -164,12 +227,14 @@ namespace MolecularLab.UI
 
         private static Vector3 World(float x, float y, float z = 0) => new(x - 836, 470.5f - y, z);
 
-        private Transform Model(IReadOnlyList<ElementSO> atoms, bool bonded, float width, float height, float x, float y)
+        private Transform Model(IReadOnlyList<ElementSO> atoms, bool bonded, float width, float height, float x, float y,
+            Transform productGroup = null, string name = "Bench molecule")
         {
-            var go = new GameObject("Bench molecule") { layer = ModelLayer };
-            go.transform.SetParent(_root, false);
+            var go = new GameObject(name) { layer = ModelLayer };
+            go.transform.SetParent(productGroup ? productGroup : _root, false);
             go.transform.localPosition = World(x, y);
-            go.AddComponent<BenchModel>().Initialize(atoms, bonded, width, height, _atlas, _shader, _font);
+            go.AddComponent<BenchModel>().Initialize(atoms, bonded, width, height, _atlas, _shader, _font,
+                completedProduct: productGroup != null);
             return go.transform;
         }
 

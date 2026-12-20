@@ -13,7 +13,9 @@ Each successful reaction earns a mint checkmark and unlocks the next experiment.
 1. Follow the yellow arrow to an element. Drag it onto the **Small Molecule Chamber** and release when the ring lights up. You can also click the element, then click the chamber.
 2. Add the next atom until the ingredient is ready. Some recipes use a single atom.
 3. Move the finished ingredient to the **Reaction Chamber** on the right. The counters track how many of each ingredient you have added.
-4. Watch the products appear, then choose **Next level**. After level ten, **Play again** starts a fresh run.
+4. [See what you made](Design/LevelCompletion/Implementation.md) and choose **Play Level …** to continue, **Replay** to try the same experiment, or **Levels** to return to the selector. After the last reaction, **Choose a level** opens the completed set.
+
+The completion screen works at the guided bench and in the first-person room. Move between buttons with Tab or Shift+Tab and press Enter to choose. Press R to replay. You can use the buttons as soon as the reaction finishes. Continuing or replaying returns you to the mode you were using.
 
 | Guided bench | Control |
 | --- | --- |

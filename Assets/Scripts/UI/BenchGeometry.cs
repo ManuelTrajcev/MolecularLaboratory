@@ -26,9 +26,11 @@ namespace MolecularLab.UI
         }
 
         internal readonly List<Atom> Atoms = new List<Atom>();
-        internal readonly List<(int first, int second)> Bonds = new List<(int, int)>();
+        internal readonly List<(int first, int second, int order)> Bonds = new List<(int, int, int)>();
+        internal readonly bool IsCarbonDioxide;
 
-        internal BenchGeometry(IReadOnlyList<ElementSO> elements, bool bonded, float maxWidth, float maxHeight)
+        internal BenchGeometry(IReadOnlyList<ElementSO> elements, bool bonded, float maxWidth, float maxHeight,
+            bool completedProduct)
         {
             foreach (ElementSO element in elements)
             {
@@ -43,14 +45,19 @@ namespace MolecularLab.UI
             {
                 // Sort by atomic number so products look the same regardless of input order.
                 Atoms.Sort((a, b) => a.Element.AtomicNumber.CompareTo(b.Element.AtomicNumber));
+                IsCarbonDioxide = Matches("C", "O", "O");
                 if (Atoms.Count == 2)
                     PositionPair();
                 else if (Matches("H", "H", "O") || Matches("O", "O", "S"))
                     PositionBent();
-                else if (Matches("C", "O", "O"))
+                else if (IsCarbonDioxide)
                 {
-                    PositionAround(0, 1, Vector3.left, 1.28f);
-                    PositionAround(0, 2, Vector3.right, 1.28f);
+                    Vector3 direction = completedProduct
+                        ? Quaternion.AngleAxis(18f, Vector3.forward) * Vector3.right
+                        : Vector3.right;
+                    float spacing = completedProduct ? 1.15f : 1.28f;
+                    PositionAround(0, 1, -direction, spacing, 2);
+                    PositionAround(0, 2, direction, spacing, 2);
                 }
                 else if (Matches("H", "H", "H", "N"))
                     PositionPyramid();
@@ -91,17 +98,20 @@ namespace MolecularLab.UI
         {
             bool hydrogenChloride = Matches("H", "Cl");
             Vector3 direction = hydrogenChloride ? new Vector3(1f, 0.23f, 0f) : new Vector3(1f, 0.14f, 0f);
-            PositionAround(0, 1, direction, hydrogenChloride ? 1.22f : 1.3f);
+            int order = Matches("O", "O") ? 2 : 1;
+            PositionAround(0, 1, direction, hydrogenChloride ? 1.22f : 1.3f, order);
         }
 
         private void PositionBent()
         {
-            float halfAngle = Atoms[2].Element.AtomicNumber == 8 ? 52.25f : 59.75f;
+            bool water = Atoms[2].Element.AtomicNumber == 8;
+            float halfAngle = water ? 52.25f : 59.75f;
             float angle = halfAngle * Mathf.Deg2Rad;
             float horizontal = Mathf.Sin(angle);
             float vertical = -Mathf.Cos(angle);
-            PositionAround(2, 0, new Vector3(-horizontal, vertical, 0f), 1.33f);
-            PositionAround(2, 1, new Vector3(horizontal, vertical, 0f), 1.33f);
+            int order = water ? 1 : 2;
+            PositionAround(2, 0, new Vector3(-horizontal, vertical, 0f), 1.33f, order);
+            PositionAround(2, 1, new Vector3(horizontal, vertical, 0f), 1.33f, order);
         }
 
         private void PositionPyramid()
@@ -127,7 +137,7 @@ namespace MolecularLab.UI
             var right = new Vector3(0.87f, -0.50f, 0f);
             PositionAround(2, 3, left, 1.33f);
             PositionAround(2, 4, right, 1.33f);
-            PositionAround(2, 5, Vector3.up, 1.33f);
+            PositionAround(2, 5, Vector3.up, 1.33f, 2);
             PositionAround(3, 0, new Vector3(-1f, 0.24f, -0.22f), 1.25f);
             PositionAround(4, 1, new Vector3(1f, 0.24f, 0.22f), 1.25f);
         }
@@ -145,9 +155,9 @@ namespace MolecularLab.UI
                 float zigzag = i % 2 == 0 ? 0.28f : -0.28f;
                 Atoms[carbon].Position = new Vector3(i * 2.5f, zigzag, zigzag);
                 if (i > 0)
-                    Bonds.Add((carbon - 1, carbon));
+                    Bonds.Add((carbon - 1, carbon, 1));
 
-                PositionAround(carbon, oxygen, new Vector3(0f, 1f, 0.24f), 1.25f);
+                PositionAround(carbon, oxygen, new Vector3(0f, 1f, 0.24f), 1.25f, i == 0 ? 2 : 1);
                 PositionAround(carbon, hydrogen++, new Vector3(0f, -1f, 0.18f), 1.25f);
                 if (i > 0)
                     PositionAround(oxygen, hydrogen++, new Vector3(0f, 1f, -0.18f), 1.25f);
@@ -169,11 +179,11 @@ namespace MolecularLab.UI
             }
         }
 
-        private void PositionAround(int center, int outer, Vector3 direction, float gapScale)
+        private void PositionAround(int center, int outer, Vector3 direction, float gapScale, int order = 1)
         {
             float distance = (Atoms[center].Radius + Atoms[outer].Radius) * gapScale;
             Atoms[outer].Position = Atoms[center].Position + direction.normalized * distance;
-            Bonds.Add((center, outer));
+            Bonds.Add((center, outer, order));
         }
 
         private void CenterAndFit(float maxWidth, float maxHeight)

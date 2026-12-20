@@ -18,7 +18,7 @@ The student’s two carbon dioxide molecules take center stage. Each has a blue 
 - **All ten complete** celebrates the whole set with a full progress bar and the headline **Lab complete!**. Make **Choose a level** the main action and keep **Replay** available.
 - **Other recipes** use the actual product names and counts, including both products when a reaction makes more than one. The quiz-free celebration rewards finishing the experiment at the student's own pace.
 
-This is a design proposal. The current [laboratory result view](../Laboratory/UnityResult.png) remains in the game.
+[See the Unity implementation](Implementation.md) and [watch the celebration](Celebration.mp4).
 
 <details>
 <summary>Artwork references and generation prompt</summary>

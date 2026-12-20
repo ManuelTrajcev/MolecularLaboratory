@@ -19,11 +19,10 @@ namespace MolecularLab.UI
         private static readonly Rect Gold = new(14, 439, 1168, 226);
         private static readonly Rect Key = new(1205, 402, 296, 286);
         private static readonly Rect Arrow = new(447, 710, 198, 274);
-        private static readonly Rect Star = new(1199, 727, 236, 239);
         private readonly Texture2D _sheet;
         private readonly TMP_FontAsset _font;
-        private readonly TextMeshProUGUI _level, _title, _cue, _summary, _nextLabel, _helpText, _progress;
-        private readonly RectTransform _step, _result, _starLeft, _starRight, _frame, _keys, _goal;
+        private readonly TextMeshProUGUI _level, _title, _cue, _helpText, _progress;
+        private readonly RectTransform _frame, _goal;
         private readonly RectTransform _line, _equation, _arrow, _modal;
         private readonly List<(RectTransform rect, CompoundSO compound, bool product)> _terms = new();
         private readonly CanvasGroup _controls;
@@ -36,7 +35,6 @@ namespace MolecularLab.UI
         internal static Rect Zone(bool staging) => staging
             ? new Rect(1120,205,535,506) : new Rect(458,246,662,529);
         internal bool TransferFocused { get; set; }
-        internal Button Next { get; }
         internal Button Help { get; }
         internal Button Close { get; }
         internal Button Explore { get; }
@@ -49,7 +47,7 @@ namespace MolecularLab.UI
         internal Button Tile(ElementSO element) => element && _byElement.TryGetValue(element, out var tile) ? tile : null;
         internal RectTransform Surface => _surface;
 
-        internal BenchHud(Transform parent, Texture2D sheet, Texture2D menu, TMP_FontAsset font)
+        internal BenchHud(Transform parent, Texture2D sheet, TMP_FontAsset font)
         {
             _sheet = sheet;
             _font = font;
@@ -74,11 +72,11 @@ namespace MolecularLab.UI
             _equation = Box(_goal, "Equation", 0, 40, 0, 0);
             _line = Art(_goal, "Current ingredient", new Rect(705, 815, 417, 85), 0, 84, 80, 13).rectTransform;
 
-            _keys = Art(_origin, "Shortcuts", Pill, 1432, 55, 456, 88).rectTransform;
-            Help = ActionButton(_keys, "BenchHelp", -131, 0, 165, 68);
+            var keys = Art(_origin, "Shortcuts", Pill, 1432, 55, 456, 88).rectTransform;
+            Help = ActionButton(keys, "BenchHelp", -131, 0, 165, 68);
             Keycap(Help.transform, "Y", -39, 49);
             Label(Help.transform, "Label", 28, 0, 77, 50, 30, Cream).text = "Help";
-            Reset = ActionButton(_keys, "BenchReset", 80, 0, 206, 68);
+            Reset = ActionButton(keys, "BenchReset", 80, 0, 206, 68);
             _resetKey = Keycap(Reset.transform, "R", -56, 63);
             _resetLabel = Label(Reset.transform, "Label", 36, 0, 108, 50, 30, Cream);
             _resetLabel.text = "Reset";
@@ -87,9 +85,9 @@ namespace MolecularLab.UI
             Label(Levels.transform, "Label", 0, 0, 132, 50, 30, Cream).text = "Levels";
             _progressPanel = Art(_origin, "Staged ingredients", Pill, 1380, 163, 372, 67).gameObject;
             _progress = Label(_progressPanel.transform, "Progress", 0, 0, 323, 42, 28, Cream);
-            _step = Art(_origin, "Action", Gold, 836, 855, 750, 112).rectTransform;
-            Art(_step, "Left mouse", new Rect(151,714,204,291), -305, -1, 52, 75);
-            _cue = Label(_step, "Instruction", 37, -2, 584, 70, 44, Ink);
+            var step = Art(_origin, "Action", Gold, 836, 855, 750, 112).rectTransform;
+            Art(step, "Left mouse", new Rect(151,714,204,291), -305, -1, 52, 75);
+            _cue = Label(step, "Instruction", 37, -2, 584, 70, 44, Ink);
 
             Transfer = Piece(_origin, "BenchTransfer", 780, 467, 550, 327, null);
             Drop = ActionButton(_origin, "Drop target", 780, 495, 637, 520);
@@ -103,20 +101,6 @@ namespace MolecularLab.UI
                 Block(_frame, 94*x, 108*y, 34, 7, Color.white);
                 Block(_frame, 108*x, 94*y, 7, 34, Color.white);
             }
-
-            _result = Art(_origin, "Result", Pill, 836, 831, 1055, 180).rectTransform;
-            _summary = Label(_result, "Discovery", -204, -3, 493, 125, 42, Cream);
-            Next = GoldButton(_result, "BenchNext", 261, 0, 424, 116, "Next level");
-            var face = Next.GetComponent<RawImage>();
-            face.texture = menu;
-            face.uvRect = UV(new Rect(103,89,1328,310));
-            _nextLabel = Next.GetComponentInChildren<TextMeshProUGUI>();
-            _nextLabel.rectTransform.anchoredPosition = new Vector2(40,4);
-            _nextLabel.rectTransform.sizeDelta = new Vector2(276,82);
-            _nextLabel.fontSizeMax = 50;
-            _starLeft = Art(_result, "Spark", Star, -550, -426, 51, 57).rectTransform;
-            _starRight = Art(_result, "Spark", Star, 468, -630, 56, 62).rectTransform;
-            _result.gameObject.SetActive(false);
 
             _modal = Box(_surface, "Bench help", 0, 0, 0, 0);
             Block(_modal, 0, 0, 7500, 5200, new Color(0, .035f, .07f, .8f)).raycastTarget = true;
@@ -155,11 +139,8 @@ namespace MolecularLab.UI
         {
             _level.text = BenchRecipe.Number(level);
             _title.text = BenchRecipe.Title(level);
-            _result.gameObject.SetActive(false);
-            _step.gameObject.SetActive(true);
+            _equation.SetParent(_goal, false);
             _progressPanel.SetActive(false);
-            _summary.text = BenchRecipe.Summary(level);
-            _nextLabel.text = level.NextLevel ? "Next level" : "Play again";
             foreach (var tile in _tiles) Retire(tile.gameObject);
             _tiles.Clear();
             _byElement.Clear();
@@ -184,7 +165,7 @@ namespace MolecularLab.UI
             BuildEquation(level);
         }
 
-        private void BuildEquation(LevelSO level)
+        private void BuildEquation(LevelSO level, bool result = false)
         {
             foreach (var term in _terms) Retire(term.rect.gameObject);
             _terms.Clear();
@@ -210,43 +191,44 @@ namespace MolecularLab.UI
                         item.compound, product);
                 }
             }
-            Side(level.Stage1, false);
+            Side(level.Stage2.Inputs, false);
             var arrow = Art(_equation, "Makes", Arrow, x+29, 0, 37, 62).rectTransform;
             arrow.localEulerAngles = new Vector3(0,0,90);
             _terms.Add((arrow,null,false));
             x += 70;
             Side(level.Stage2.Outputs, true);
-            float scale = Mathf.Min(1, 511 / (x-11));
+            float scale = result ? Mathf.Min(1.06f, 654 / (x-11)) : Mathf.Min(1, 511 / (x-11));
             _equation.localScale = Vector3.one * scale;
-            _equation.anchoredPosition = new Vector2(-(x-11)*scale/2, -37);
+            _equation.anchoredPosition = new Vector2(-(x-11)*scale/2, result ? 0 : -37);
+        }
+
+        internal void ShowCompletion(LevelSO level, RectTransform holder, RectTransform underline)
+        {
+            ShowHelp(false, level);
+            _origin.gameObject.SetActive(false);
+            Back.gameObject.SetActive(false);
+            _equation.SetParent(holder, false);
+            BuildEquation(level, true);
+            var first = _terms.Find(term => term.product).rect;
+            var last = _terms[_terms.Count - 1].rect;
+            float start = first.anchoredPosition.x - first.sizeDelta.x / 2;
+            float end = last.anchoredPosition.x + last.sizeDelta.x / 2;
+            float scale = _equation.localScale.x;
+            underline.sizeDelta = new Vector2((end - start) * scale + 10, 17);
+            underline.anchoredPosition = new Vector2(_equation.anchoredPosition.x + (start + end) * scale / 2, -46);
         }
 
         internal void Refresh(BenchChemistry bench)
         {
             var level = bench.Levels.CurrentLevel;
-            bool done = bench.Completed;
-            _title.text = done ? "Reaction complete!" : BenchRecipe.Title(level);
-            _step.gameObject.SetActive(!done);
-            _result.gameObject.SetActive(done);
-            foreach (var tile in _tiles) tile.gameObject.SetActive(!done);
-            Transfer.gameObject.SetActive(!done && bench.Ready);
+            Transfer.gameObject.SetActive(bench.Ready);
             _line.gameObject.SetActive(false);
             foreach (var term in _terms)
             {
-                if (!term.compound || term.product != done || (!done && term.compound != bench.Target)) continue;
+                if (!term.compound || term.product || term.compound != bench.Target) continue;
                 float scale = _equation.localScale.x;
                 _line.anchoredPosition = new Vector2(_equation.anchoredPosition.x + term.rect.anchoredPosition.x * scale, -83);
-                float lineWidth = term.rect.sizeDelta.x * scale + 8;
-                if (done)
-                {
-                    // Underline the complete product side, including by-products.
-                    var last = _terms[_terms.Count - 1].rect;
-                    float extra = (last.anchoredPosition.x + last.sizeDelta.x / 2 -
-                        term.rect.anchoredPosition.x - term.rect.sizeDelta.x / 2) * scale;
-                    _line.anchoredPosition += Vector2.right * extra * .5f;
-                    lineWidth += extra;
-                }
-                _line.sizeDelta = new Vector2(lineWidth, 13);
+                _line.sizeDelta = new Vector2(term.rect.sizeDelta.x * scale + 8, 13);
                 _line.gameObject.SetActive(true);
                 break;
             }
@@ -259,14 +241,14 @@ namespace MolecularLab.UI
                 counts.Add($"{BenchRecipe.Formula(item.compound.Formula)}   {count}/{item.count}");
             }
             _progress.text = string.Join("     ·     ", counts);
-            _progressPanel.SetActive(progress && !done);
+            _progressPanel.SetActive(progress);
         }
 
         internal void Guide(string cue, Vector2 aim, Vector2 pointer, bool holding, bool staging, bool error)
         {
             _cue.text = cue;
             _cue.color = error ? new Color32(120,32,7,255) : Ink;
-            _arrow.gameObject.SetActive(aim != Vector2.zero && !_result.gameObject.activeSelf);
+            _arrow.gameObject.SetActive(aim != Vector2.zero);
             bool tileHint = !holding && aim.x < 460;
             _arrow.localScale = tileHint ? new Vector3(.69f,-.69f,1) : Vector3.one;
             _arrow.anchoredPosition = new Vector2(aim.x, -aim.y + Mathf.Sin(Time.unscaledTime * 4.6f)*5);
@@ -284,12 +266,6 @@ namespace MolecularLab.UI
                 var rect = (RectTransform)Drop.transform;
                 rect.anchoredPosition = new Vector2(zone.center.x,-zone.center.y);
                 rect.sizeDelta = zone.size;
-            }
-            if (_result.gameObject.activeSelf)
-            {
-                float pulse = Mathf.Sin(Time.unscaledTime*3) * .22f;
-                _starLeft.localScale = Vector3.one * (1+pulse);
-                _starRight.localScale = Vector3.one * (1-pulse);
             }
         }
 
@@ -361,7 +337,7 @@ namespace MolecularLab.UI
             return image;
         }
 
-        private static RectTransform Box(Transform parent,string name,float x,float y,float w,float h)
+        internal static RectTransform Box(Transform parent,string name,float x,float y,float w,float h)
         {
             var rt = new GameObject(name,typeof(RectTransform)).GetComponent<RectTransform>();
             rt.SetParent(parent,false);
@@ -370,9 +346,9 @@ namespace MolecularLab.UI
             return rt;
         }
 
-        private static Rect UV(Rect r) => new(r.x/1536,1-r.yMax/1024,r.width/1536,r.height/1024);
+        internal static Rect UV(Rect r) => new(r.x/1536,1-r.yMax/1024,r.width/1536,r.height/1024);
 
-        private RawImage Art(Transform parent,string name,Rect area,float x,float y,float w,float h)
+        internal RawImage Art(Transform parent,string name,Rect area,float x,float y,float w,float h)
         {
             var image = Box(parent,name,x,y,w,h).gameObject.AddComponent<RawImage>();
             image.texture = _sheet;
@@ -381,7 +357,7 @@ namespace MolecularLab.UI
             return image;
         }
 
-        private TextMeshProUGUI Label(Transform parent,string name,float x,float y,float w,float h,float size,Color color)
+        internal TextMeshProUGUI Label(Transform parent,string name,float x,float y,float w,float h,float size,Color color)
         {
             var text = Box(parent,name,x,y,w,h).gameObject.AddComponent<TextMeshProUGUI>();
             text.font = _font;

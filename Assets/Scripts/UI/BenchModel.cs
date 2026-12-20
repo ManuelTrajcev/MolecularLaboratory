@@ -44,15 +44,15 @@ namespace MolecularLab.UI
         }
 
         public void Initialize(IReadOnlyList<ElementSO> elements, bool bonded, float maxWidth, float maxHeight,
-            Texture2D atlas, Shader shader, TMP_FontAsset font, bool selectionPreview = false)
+            Texture2D atlas, Shader shader, TMP_FontAsset font, bool selectionPreview = false,
+            bool completedProduct = false)
         {
             if (elements == null || elements.Count == 0 || shader == null || maxWidth <= 0f || maxHeight <= 0f)
                 return;
 
-            var layout = new BenchGeometry(elements, bonded, maxWidth, maxHeight);
-            bool carbonDioxidePreview = selectionPreview && layout.Atoms.Count == 3
-                && layout.Atoms[0].Element.AtomicNumber == 6
-                && layout.Atoms[1].Element.AtomicNumber == 8 && layout.Atoms[2].Element.AtomicNumber == 8;
+            var layout = new BenchGeometry(elements, bonded, maxWidth, maxHeight, completedProduct);
+            bool carbonDioxidePreview = selectionPreview && layout.IsCarbonDioxide;
+            bool projector = selectionPreview || completedProduct;
             if (carbonDioxidePreview)
             {
                 Quaternion incline = Quaternion.AngleAxis(20f, Vector3.forward);
@@ -78,13 +78,13 @@ namespace MolecularLab.UI
                     _ => Vector4.zero
                 };
                 bool usesAtlas = atlas != null && region.z > 0f;
-                Color color = selectionPreview ? PreviewColorFor(atom.Element) : ColorFor(atom.Element);
+                Color color = projector ? PreviewColorFor(atom.Element) : ColorFor(atom.Element);
 
                 if (!_surfaces.TryGetValue(atom.Element.AtomicNumber, out Material surface))
                 {
                     surface = new Material(shader) { name = atom.Element.ElementName + " Bench Surface" };
                     surface.SetColor(BaseColorId, color);
-                    if (selectionPreview && !usesAtlas)
+                    if (projector && !usesAtlas)
                         surface.SetFloat("_ProjectorLight", 1f);
                     if (usesAtlas)
                     {
@@ -97,8 +97,8 @@ namespace MolecularLab.UI
                 AddRenderer(sphere, _sphereMesh, surface);
                 if (!usesAtlas)
                 {
-                    Transform label = CreateLabel(atom, color, font, selectionPreview);
-                    if (selectionPreview)
+                    Transform label = CreateLabel(atom, color, font, projector);
+                    if (projector)
                         _uprightLabels.Add((label, atom));
                 }
             }
@@ -110,9 +110,9 @@ namespace MolecularLab.UI
             _bondMaterial = new Material(shader) { name = "Bench Silver Bond" };
             _bondMaterial.SetFloat(IsBondId, 1f);
             var contact = new MaterialPropertyBlock();
-            foreach (var (first, second) in layout.Bonds)
+            foreach (var (first, second, order) in layout.Bonds)
             {
-                if (carbonDioxidePreview)
+                if (carbonDioxidePreview || completedProduct && order == 2)
                 {
                     CreateBond(layout.Atoms[first], layout.Atoms[second], contact, 0.14f, -0.21f);
                     CreateBond(layout.Atoms[first], layout.Atoms[second], contact, 0.14f, 0.21f);

@@ -896,6 +896,10 @@ MonoBehaviour:
   workbench: {fileID: 2800000, guid: 5126f6656da84493aaae8db835a14e61, type: 3}
   resultBench: {fileID: 2800000, guid: a122ee660e1004d1a99985cc468f8765, type: 3}
   controls: {fileID: 2800000, guid: ead15b586f7f144eabf24a2035944a42, type: 3}
+  celebrationArt: {fileID: 2800000, guid: fcfe7e8dba294b66a92014f1b3ea0d88, type: 3}
+  celebrationMaterial: {fileID: 2100000, guid: 53a994bb116194e8e9f2707d5e51a887, type: 2}
+  progressSprite: {fileID: 10905, guid: 0000000000000000f000000000000000, type: 0}
+  reduceCompletionMotion: 0
   menuButtons: {fileID: 2800000, guid: 633bc54ef7ed348bbbb6a8b51617cb8b, type: 3}
   atomAtlas: {fileID: 2800000, guid: 1c039609a37d0498c86645b2d44499ea, type: 3}
   backgroundShader: {fileID: 4800000, guid: d312d8368cb164a7bbb803bc8734696d, type: 3}

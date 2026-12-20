@@ -92,6 +92,8 @@ namespace MolecularLab.Managers
         public bool Stage1Complete => _stage1Complete;
         public bool LevelCompleted => _levelCompleted;
         public event System.Action LevelChanged;
+        public event System.Action<bool> ExperimentCompleted;
+        public LevelSO FirstLevel => startingLevel;
 
         public bool BenchActive
         {
@@ -289,8 +291,14 @@ namespace MolecularLab.Managers
                 return;
 
             _levelCompleted = true;
+            bool firstSuccess = !LevelProgress.IsComplete(_current);
             LevelProgress.RecordCompletion(_current);
             if (debugLog) Debug.Log($"[Level] Completed: {_current.Title}");
+            if (ExperimentCompleted != null)
+            {
+                ExperimentCompleted(firstSuccess);
+                return;
+            }
             if (BenchActive)
                 return;
 

@@ -17,6 +17,10 @@ namespace MolecularLab.UI
         [SerializeField] private Texture2D resultBench;
         [SerializeField] private Texture2D controls;
         [SerializeField] private Texture2D menuButtons;
+        [SerializeField] private Texture2D celebrationArt;
+        [SerializeField] private Material celebrationMaterial;
+        [SerializeField] private Sprite progressSprite;
+        [SerializeField] private bool reduceCompletionMotion;
         [SerializeField] private Texture2D atomAtlas;
         [SerializeField] private Shader backgroundShader;
         [SerializeField] private Shader atomShader;
@@ -27,6 +31,8 @@ namespace MolecularLab.UI
         private LevelManager _levels;
         private BenchChemistry _bench;
         private BenchHud _hud;
+        private CompletionPanel _completion;
+        private bool _fromRoom;
         private BenchPresentation _view;
         private Camera _roomCamera;
         private ElementSO _heldAtom;
@@ -60,10 +66,14 @@ namespace MolecularLab.UI
             Cursor.visible = true;
             _bench = gameObject.AddComponent<BenchChemistry>();
             _view = new BenchPresentation(transform, workbench, resultBench, backgroundShader, atomAtlas, atomShader, font);
-            _hud = new BenchHud(transform, controls, menuButtons, font);
+            _hud = new BenchHud(transform, controls, font);
+            _completion = new CompletionPanel(_hud, celebrationArt, menuButtons, celebrationMaterial, progressSprite);
+            _completion.Next.onClick.AddListener(() => LeaveResult(false));
+            _completion.Replay.onClick.AddListener(() => LeaveResult(true));
+            _completion.Levels.onClick.AddListener(OpenLevelSelection);
+            _levels.ExperimentCompleted += ShowResult;
             WirePiece(_hud.Transfer, null);
             _hud.Drop.onClick.AddListener(Commit);
-            _hud.Next.onClick.AddListener(_bench.Next);
             _hud.Help.onClick.AddListener(ToggleHelp);
             _hud.Close.onClick.AddListener(ToggleHelp);
             _hud.Levels.onClick.AddListener(OpenLevelSelection);
@@ -80,7 +90,11 @@ namespace MolecularLab.UI
 
         private void OnDestroy()
         {
-            if (_levels) _levels.LevelChanged -= BeginLevel;
+            if (_levels)
+            {
+                _levels.LevelChanged -= BeginLevel;
+                _levels.ExperimentCompleted -= ShowResult;
+            }
             _view?.Dispose();
         }
 
@@ -97,24 +111,64 @@ namespace MolecularLab.UI
             _feedback.Clear();
             _hud.SetLevel(_levels.CurrentLevel, WirePiece);
             _navigation.Add(_hud.Transfer);
-            _navigation.Add(_hud.Next);
             _navigation.Add(_hud.Levels);
             _navigation.Add(_hud.Help);
             _navigation.Add(_hud.Reset);
             _navigation.Add(_hud.Close);
             _navigation.Add(_hud.Explore);
+            AttachFeedback();
+            _dirty = true;
+        }
+
+        private void AttachFeedback()
+        {
             foreach (var button in _navigation)
             {
                 var feedback = button.GetComponent<MenuButtonFeedback>();
                 _feedback.Add(button, feedback ? feedback : MenuButtonFeedback.Attach(button));
             }
-            _dirty = true;
+        }
+
+        private void ShowResult(bool firstSuccess)
+        {
+            Cancel();
+            _fromRoom = !_levels.BenchActive;
+            if (_fromRoom) SetBenchActive(true);
+            _view.ShowProducts(_levels.CurrentLevel, reduceCompletionMotion);
+            _completion.Show(_levels, firstSuccess, reduceCompletionMotion);
+            _navigation.Clear();
+            _feedback.Clear();
+            _navigation.Add(_completion.Next);
+            _navigation.Add(_completion.Replay);
+            if (!_completion.ReturnToLevels) _navigation.Add(_completion.Levels);
+            AttachFeedback();
+            Select(_completion.Next);
+        }
+
+        private void LeaveResult(bool replay)
+        {
+            if (!_completion.Visible || SceneFadeManager.IsTransitioning) return;
+            if (!replay && _completion.ReturnToLevels)
+            {
+                OpenLevelSelection();
+                return;
+            }
+            _completion.Hide();
+            SetBenchActive(!_fromRoom);
+            if (replay) _bench.Restart();
+            else _bench.Next();
         }
 
         private void SwitchMode(bool bench)
         {
             Cancel();
             _hud.ShowHelp(false, _levels.CurrentLevel);
+            SetBenchActive(bench);
+            _bench.Restart();
+        }
+
+        private void SetBenchActive(bool bench)
+        {
             _hud.EnableBench(bench);
             _view.Reset();
             _view.SetActive(bench);
@@ -122,7 +176,6 @@ namespace MolecularLab.UI
             _roomCamera.enabled = !bench;
             _levels.BenchActive = bench;
             _bench.enabled = bench;
-            _bench.Restart();
             EventSystem.current?.SetSelectedGameObject(null);
         }
 
@@ -141,7 +194,7 @@ namespace MolecularLab.UI
             SceneFadeManager.LoadScene("LevelSelection");
         }
 
-        private Button Primary() => _bench.Completed ? _hud.Next :
+        private Button Primary() => _completion.Visible ? _completion.Next :
             _bench.Ready ? _hud.Transfer : _hud.Tile(_bench.Needed);
 
         private static void Select(Button button)
@@ -251,8 +304,7 @@ namespace MolecularLab.UI
             _last = (_bench.Placed.Count, _bench.Ready, _bench.Busy, _bench.Completed);
             _dirty = false;
             _hud.Refresh(_bench);
-            if (_bench.Completed) _view.ShowProducts(_levels.CurrentLevel);
-            else _view.ShowSmall(_bench);
+            _view.ShowSmall(_bench);
             if (_bench.Needed)
             {
                 var next = _bench.Needed;
@@ -270,6 +322,17 @@ namespace MolecularLab.UI
             // Frame the bench and show the first cue while the new scene fades in.
             var keyboard = Keyboard.current;
             bool input = !SceneFadeManager.IsTransitioning && Application.isFocused && keyboard != null;
+            if (_completion.Visible)
+            {
+                _view.Tick(Vector2.zero, 0, true);
+                _completion.Tick();
+                if (input)
+                {
+                    if (keyboard.rKey.wasPressedThisFrame) LeaveResult(true);
+                    else Navigate(keyboard, Mouse.current);
+                }
+                return;
+            }
             if (!_levels.BenchActive)
             {
                 if (input && keyboard.bKey.wasPressedThisFrame) SwitchMode(true);
@@ -300,7 +363,7 @@ namespace MolecularLab.UI
                 _ => new Vector2(Mathf.Clamp(p.x, 525, 1470), Mathf.Clamp(p.y, 313, 650))
             };
             _preview = Vector2.Lerp(_preview, destination, 1 - Mathf.Exp(-21 * Time.unscaledDeltaTime));
-            _view.Tick(_preview, target, _bench.Completed);
+            _view.Tick(_preview, target, false);
             Guide(_preview, target != 0);
         }
 

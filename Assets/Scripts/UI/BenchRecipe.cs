@@ -71,7 +71,7 @@ namespace MolecularLab.UI
             if (products.Count == 1)
             {
                 var product = products[0];
-                return $"You made {product.count} {ProductUnit(product)}\nof {ProductName(product.compound)}!";
+                return $"You made {product.count} {ProductUnit(product)} of\n{ProductName(product.compound)}!";
             }
 
             var descriptions = new List<string>(products.Count);
