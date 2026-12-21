@@ -4,7 +4,7 @@
 
 From **Enter Lab**, choose an experiment and finish its reaction. [LaboratoryBench](../../Assets/Scripts/UI/LaboratoryBench.cs) presents the result inside [the laboratory scene](../../Assets/Scenes/Laboratory%20-%20new%20models.unity). It restores the guided bench when the student replays or continues.
 
-- **Play Level** advances to the next experiment. The gold button has focus as soon as the reaction finishes.
+- **Play Level** advances to the next experiment. The gold button has focus as soon as the reaction finishes. Finishing Chapter 1 offers **Start Chapter 2**. Levels 11–20 begin with a [missing formula](../Chapter2/Plan.md) on every attempt.
 - **Replay** or **R** resets the attempt and preserves completed levels. The next experiment stays available without another unlock notice.
 - **Levels** opens the selector. At the end, **Choose a level** takes its place as the gold action, with **Replay** underneath.
 
@@ -14,13 +14,13 @@ From **Enter Lab**, choose an experiment and finish its reaction. [LaboratoryBen
 
 [BenchPresentation](../../Assets/Scripts/UI/BenchPresentation.cs) creates one 3D model per product from the accepted recipe. The [iron oxide display](Rust.png) shows two formula units. Each uses six Fe–O links to illustrate a small part of the [hematite crystal structure](https://www.nature.com/articles/ncomms10661). The [level selector](RustSelector.png) uses the same geometry. The glucose display uses the open-chain form and six oxygen molecules. The models illustrate composition and connectivity at a readable scale.
 
-[CompletionCelebration](../../Assets/Scripts/UI/CompletionCelebration.cs) draws tumbling confetti behind the models and plays a short four-note chime. Enable **Reduce Completion Motion** on the Laboratory Bench component to show the finished state immediately with stationary ribbons and products.
+[CompletionCelebration](../../Assets/Scripts/UI/CompletionCelebration.cs) draws tumbling confetti behind the models. [LabAudio](../../Assets/Scripts/Managers/LabAudio.cs) lowers the music for a short success tune, with a longer finale at the end of each chapter. Enable **Reduce Completion Motion** on the Laboratory Bench component to show the finished state immediately with stationary ribbons and products.
 
 ## Verification
 
 Unity 6000.3.9f1 Play Mode and the macOS player completed the ten recipes starting at the main menu. Automated checks compared each output formula, model count, atom count by element, and number of bond rods with the expected products. The checks covered Level 4 replay, a selector round trip, and the final return at 10 of 10. A separate Play Mode run used the room’s spawners and chambers to complete the first reaction and advance to Level 2.
 
-The macOS controls check exercised keyboard focus, Enter, cursor capture and release, reduced motion, and pointer actions. Test runs used isolated save keys. The video uses frames captured from the player and the generated chime from the same run. The shipping player excludes those test scripts.
+The macOS controls check exercised keyboard focus, Enter, cursor capture and release, reduced motion, and pointer actions. Test runs used isolated save keys. The video shows an earlier build with the original completion chime. The shipping player excludes those test scripts.
 
 Unity UI references consulted include Canvas, Canvas Scaler, Designing UI for Multiple Resolutions, Rect Transform, Basic Layout, Event System, Input Modules, Graphic Raycaster and TextMesh Pro.
 

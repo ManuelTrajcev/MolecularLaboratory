@@ -1,0 +1,24 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b0b0b0b0b0b0b0b0b0b0b0b0b0b0b002, type: 3}
+  m_Name: Level14_CO2
+  m_EditorClassIdentifier: Assembly-CSharp::MolecularLab.Chemistry.LevelSO
+  title: "Level 14 \u2014 Make Carbon Dioxide"
+  instructions: Choose the missing formula, then build and react the ingredients.
+  stage1: []
+  stage2: {fileID: 11400000, guid: c0c0c0c0c0c0c0c0c0c0c0c0c0c0c006, type: 2}
+  nextLevel: {fileID: 11400000, guid: 9d9e90bae4164996ac1a4ad8fe01cbb9, type: 2}
+  missingCompound: {fileID: 11400000, guid: 54d8ccfabd383d44eb92d46889ba51b8, type: 2}
+  distractors:
+  - {fileID: 11400000, guid: 8bfc62552c159da4183e06f07a826a29, type: 2}
+  - {fileID: 11400000, guid: d6ad40d9e4dd2ba468a14d86411309e3, type: 2}
+  puzzleHint: The two product molecules share two carbon atoms and four oxygen atoms.

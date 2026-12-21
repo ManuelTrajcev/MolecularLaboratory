@@ -3,6 +3,7 @@ using UnityEngine.UI;
 
 namespace MolecularLab.UI
 {
+    [RequireComponent(typeof(CanvasRenderer))]
     internal sealed class GuidanceBorder : MaskableGraphic
     {
         private const int CornerSegments = 6;

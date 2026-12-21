@@ -4,6 +4,7 @@ using UnityEngine.UI;
 namespace MolecularLab.UI
 {
     // Render the same atoms and bonds as the bench into a single uGUI graphic.
+    [RequireComponent(typeof(CanvasRenderer))]
     internal sealed class MoleculeDiagram : MaskableGraphic
     {
         private BenchGeometry _geometry;

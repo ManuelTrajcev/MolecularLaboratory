@@ -1,0 +1,24 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b0b0b0b0b0b0b0b0b0b0b0b0b0b0b002, type: 3}
+  m_Name: Level11_HCl
+  m_EditorClassIdentifier: Assembly-CSharp::MolecularLab.Chemistry.LevelSO
+  title: "Level 11 \u2014 Make Hydrogen chloride"
+  instructions: Choose the missing formula, then build and react the ingredients.
+  stage1: []
+  stage2: {fileID: 11400000, guid: c0c0c0c0c0c0c0c0c0c0c0c0c0c0c001, type: 2}
+  nextLevel: {fileID: 11400000, guid: dc90575f90a742898b3741c2868f7caf, type: 2}
+  missingCompound: {fileID: 11400000, guid: a0a0a0a0a0a0a0a0a0a0a0a0a0a0a005, type: 2}
+  distractors:
+  - {fileID: 11400000, guid: d1f29d0258455084781b81297e0df920, type: 2}
+  - {fileID: 11400000, guid: a0a0a0a0a0a0a0a0a0a0a0a0a0a0a006, type: 2}
+  puzzleHint: Each of the two HCl molecules needs one chlorine atom.

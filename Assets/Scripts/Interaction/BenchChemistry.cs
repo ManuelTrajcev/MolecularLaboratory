@@ -22,7 +22,8 @@ namespace MolecularLab.Interaction
         public bool Preview => Ready && _readyMolecule == null;
         public IReadOnlyList<ElementSO> Placed => _placed;
         public bool Ready => _placed.Count > 0;
-        public bool Busy => _preparing || (_small != null && _small.IsBuilding) || (_reaction != null && _reaction.IsReacting);
+        public bool Reacting => _reaction != null && _reaction.IsReacting;
+        public bool Busy => _preparing || (_small != null && _small.IsBuilding) || Reacting;
         public bool Completed => Levels != null && Levels.LevelCompleted;
 
         private void Awake()
@@ -173,7 +174,7 @@ namespace MolecularLab.Interaction
 
         private bool IsActive()
         {
-            return isActiveAndEnabled && Levels != null && Levels.BenchActive && !Completed
+            return isActiveAndEnabled && Levels != null && Levels.BenchActive && !Levels.FormulaPending && !Completed
                 && _small != null && _reaction != null;
         }
 

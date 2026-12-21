@@ -1245,7 +1245,6 @@ GameObject:
   - component: {fileID: 1203871898}
   - component: {fileID: 1203871897}
   - component: {fileID: 1203871896}
-  - component: {fileID: 1203871899}
   m_Layer: 0
   m_Name: LevelManager
   m_TagString: Untagged
@@ -1324,34 +1323,6 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &1203871899
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1203871895}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 078798b5c30395e45bd29186a0902025, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::MolecularLab.Managers.AudioManager
-  ambientClip: {fileID: 8300000, guid: d36fb03073e095e4fbcabaf6b0bd0607, type: 3}
-  teleportClip: {fileID: 8300000, guid: 9ee676f3b1041fb41a43f1324cbcc4b2, type: 3}
-  displayUpdateClip: {fileID: 8300000, guid: e591abc5d65e16449a6d2c2c913b5216, type: 3}
-  placeDownClip: {fileID: 8300000, guid: 8017ce22eb4cb2b449dba809251967b7, type: 3}
-  metalHitClips:
-  - {fileID: 8300000, guid: b3f8e7e49ec134748823a2015f90d787, type: 3}
-  - {fileID: 8300000, guid: 1240f4a51bd4a4241876eb6e91b3d4a1, type: 3}
-  - {fileID: 8300000, guid: 54519adf7bbe9b044b5325c7247a2bb5, type: 3}
-  - {fileID: 8300000, guid: 0d692226ac969e547a4a3f7cf93a293d, type: 3}
-  - {fileID: 8300000, guid: aeb7a34f1fb75cf48b6f7b3ff157a0d4, type: 3}
-  - {fileID: 8300000, guid: 32c82aff68d54e4479e9c0daf0dc13f0, type: 3}
-  ambientVolume: 0.35
-  sfxVolume: 0.75
-  minPitchOffset: 0.9
-  maxPitchOffset: 1.1
-  teleportStartOffset: 0
 --- !u!114 &1281451084
 MonoBehaviour:
   m_ObjectHideFlags: 0

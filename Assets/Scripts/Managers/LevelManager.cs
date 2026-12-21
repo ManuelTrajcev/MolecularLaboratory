@@ -91,6 +91,7 @@ namespace MolecularLab.Managers
         public IReadOnlyDictionary<CompoundSO, int> Built => _built;
         public bool Stage1Complete => _stage1Complete;
         public bool LevelCompleted => _levelCompleted;
+        public bool FormulaPending { get; private set; }
         public event System.Action LevelChanged;
         public event System.Action<bool> ExperimentCompleted;
         public LevelSO FirstLevel => startingLevel;
@@ -199,7 +200,12 @@ namespace MolecularLab.Managers
 
         public void SetLevel(LevelSO level)
         {
+            if (level && level.IsChallenge && !LevelProgress.IsUnlocked(startingLevel, level))
+                return;
+
             _current = level;
+            LevelProgress.RememberChapter(level);
+            FormulaPending = level && level.IsChallenge;
             _built.Clear();
             _stage1Complete = false;
             _levelCompleted = false;
@@ -233,6 +239,14 @@ namespace MolecularLab.Managers
             LevelChanged?.Invoke();
         }
 
+        internal bool ConfirmFormula(CompoundSO choice)
+        {
+            if (!FormulaPending || choice != _current.MissingCompound)
+                return false;
+            FormulaPending = false;
+            return true;
+        }
+
         private void Refresh()
         {
             if (_levelCompleted)
@@ -251,7 +265,7 @@ namespace MolecularLab.Managers
 
         private void OnChamberContentsChanged(IReadOnlyDictionary<CompoundSO, int> contents)
         {
-            if (_current == null || _levelCompleted) return;
+            if (_current == null || FormulaPending || _levelCompleted) return;
 
             HideMoleculeGuidance();
 
@@ -287,7 +301,7 @@ namespace MolecularLab.Managers
 
         private void OnRecipeReacted(ReactionRecipeSO recipe)
         {
-            if (_current == null || _levelCompleted || recipe == null || _current.Stage2 != recipe)
+            if (_current == null || FormulaPending || _levelCompleted || recipe == null || _current.Stage2 != recipe)
                 return;
 
             _levelCompleted = true;
@@ -323,9 +337,10 @@ namespace MolecularLab.Managers
 
         public void AdvanceToNextLevel()
         {
-            if (_current == null) return;
+            if (!_levelCompleted || _current == null ||
+                !LevelProgress.IsUnlocked(startingLevel, _current.NextLevel)) return;
             ClearRuntimeChemistry();
-            SetLevel(_current.NextLevel ?? startingLevel);
+            SetLevel(_current.NextLevel);
         }
 
         private void RetryAllLevels()

@@ -6,7 +6,9 @@ Open [MainMenu.unity](../../Assets/Scenes/MainMenu.unity) and choose **Enter Lab
 
 ## Interaction
 
-Arrow keys move the cream focus ring. Enter selects a tile. Tab and Shift+Tab move among the grid, Play and Back. Esc goes back to the menu. The gold tile shows the next new experiment, even while a student previews a completed one. Choosing a padlock makes it wiggle and explains what to finish. The Play button keeps the last playable choice.
+The [chapter tabs](../Chapter2/Plan.md) replace the progress bar at runtime. Each shows its own count and uses the same ten tiles. Chapter 2 unlocks when all ten original experiments are complete.
+
+Arrow keys move the cream focus ring. Enter selects a tile. Tab and Shift+Tab move among the chapters, grid, Play and Back. Esc goes back to the menu. The gold tile shows the next new experiment, even while a student previews a completed one. Choosing a padlock makes it wiggle and explains what to finish. The Play button keeps the last playable choice.
 
 **Levels** returns from the guided bench, including after a successful reaction. Leaving a level discards the current attempt and keeps earned checkmarks.
 
@@ -14,7 +16,7 @@ Arrow keys move the cream focus ring. Enter selects a tile. Tab and Shift+Tab mo
 
 - [LevelProgress](../../Assets/Scripts/Managers/LevelProgress.cs) follows the chain starting at `Level01_HCl`. Keep the selector’s first level and the lab’s starting level aligned. The one-time selection is validated against that chain when entering the lab. Opening the lab directly still starts at Level 1.
 - [LevelManager](../../Assets/Scripts/Managers/LevelManager.cs) saves a successful reaction once in local PlayerPrefs under `MolecularLab.LevelProgress.Completed.<level asset name>`. Preserve unique asset names when changing the displayed titles. A shared computer account shares the saved checkmarks.
-- [LevelPreview](../../Assets/Scripts/UI/LevelPreview.cs) displays the first product from each recipe. It reuses the bench’s animated models and atom lettering. The rust preview shows a group of iron and oxygen atoms representing a formula unit. The carbon dioxide preview uses paired bonds.
+- [LevelPreview](../../Assets/Scripts/UI/LevelPreview.cs) displays the first product from each recipe, or a known reactant when the product is missing. It reuses the bench’s animated models and atom lettering. The rust preview shows a group of iron and oxygen atoms representing a formula unit. The carbon dioxide preview uses paired bonds.
 - The board uses a 1672 × 941 Expand canvas. The projector uses the menu camera and background shader. The gold action button shares the main menu artwork. The controls shader removes the atlas haze and renders the keyboard outline.
 - The build order is `MainMenu` → `LevelSelection` → `Laboratory - new models`. The checked-in Web snapshot requires a separate rebuild.
 

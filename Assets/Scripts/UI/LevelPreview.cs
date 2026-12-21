@@ -28,12 +28,12 @@ namespace MolecularLab.UI
             }
 
             _level = level;
-            var outputs = level != null && level.Stage2 != null ? level.Stage2.Outputs : null;
-            if (outputs == null || outputs.Count == 0 || outputs[0].compound == null || atomShader == null)
+            var compound = PreviewCompound(level);
+            if (compound == null || atomShader == null)
                 return;
 
             var elements = new List<ElementSO>();
-            foreach (var input in outputs[0].compound.Inputs)
+            foreach (var input in compound.Inputs)
             {
                 if (input.element == null)
                     continue;
@@ -45,7 +45,7 @@ namespace MolecularLab.UI
             if (elements.Count == 0)
                 return;
 
-            var preview = new GameObject("Product Molecule") { layer = gameObject.layer };
+            var preview = new GameObject("Preview Molecule") { layer = gameObject.layer };
             _model = preview.transform;
             _model.SetParent(transform, false);
             _shownAt = Time.unscaledTime;
@@ -55,6 +55,25 @@ namespace MolecularLab.UI
             float maxWidth = elements.Count > 6 ? 548f : 602f;
             preview.AddComponent<BenchModel>().Initialize(elements, true, maxWidth, maxHeight,
                 atomAtlas, atomShader, font, selectionPreview: true);
+        }
+
+        private static CompoundSO PreviewCompound(LevelSO level)
+        {
+            if (level == null || level.Stage2 == null)
+                return null;
+
+            bool missingProduct = level.MissingProduct;
+            var candidates = missingProduct ? level.Stage2.Inputs : level.Stage2.Outputs;
+            var missing = level.IsChallenge ? level.MissingCompound : null;
+
+            foreach (var entry in candidates)
+            {
+                var compound = entry.compound;
+                if (compound != null && (missing == null || compound.Formula != missing.Formula))
+                    return compound;
+            }
+
+            return null;
         }
 
         private void Update()

@@ -107,18 +107,29 @@ namespace MolecularLab.UI
         internal void Show(LevelManager manager, bool firstSuccess, bool reduceMotion)
         {
             var level = manager.CurrentLevel;
-            var levels = LevelProgress.GetLevels(manager.FirstLevel);
-            int completed = 0, number = 0;
+            var first = manager.FirstLevel;
+            var levels = LevelProgress.GetLevels(first);
+            var next = level.NextLevel;
+            int completed = 0, chapterCompleted = 0, chapterTotal = 0, number = 0;
             for (int i = 0; i < levels.Count; i++)
             {
-                if (levels[i] == level) number = i + 1;
-                if (LevelProgress.IsComplete(levels[i])) completed++;
+                var current = levels[i];
+                bool complete = LevelProgress.IsComplete(current);
+                if (current == level) number = i + 1;
+                if (complete) completed++;
+                if (current.IsChallenge == level.IsChallenge)
+                {
+                    chapterTotal++;
+                    if (complete) chapterCompleted++;
+                }
             }
 
             _root.gameObject.SetActive(true);
             _hud.ShowCompletion(level, _equation, _underline);
-            bool finished = completed == levels.Count && (firstSuccess || !level.NextLevel);
-            ReturnToLevels = finished || !level.NextLevel;
+            bool finished = LevelProgress.IsChapterTwoUnlocked(first) && completed == levels.Count
+                && (firstSuccess || !next);
+            ReturnToLevels = finished || !LevelProgress.IsUnlocked(first, next);
+            bool startsChapterTwo = !ReturnToLevels && !level.IsChallenge && next.IsChallenge;
             // At the end the gold action already opens Levels, so keep a single centered Replay.
             Levels.gameObject.SetActive(!ReturnToLevels);
             ((RectTransform)Replay.transform).anchoredPosition = new Vector2(ReturnToLevels ? 409 : 243, -839);
@@ -129,13 +140,20 @@ namespace MolecularLab.UI
             _number.text = _numberShadow.text = number.ToString();
             string summary = BenchRecipe.Summary(level);
             _message.text = summary.Replace("\n", "\n<color=#46FFD2><i>") + "</i></color>";
-            _count.text = $"{completed} of {levels.Count} complete";
-            _action.text = ReturnToLevels ? "Choose a level" : $"Play Level {number + 1}";
-            bool unlocked = firstSuccess && !ReturnToLevels && !LevelProgress.IsComplete(level.NextLevel);
+            _count.text = $"{chapterCompleted} of {chapterTotal} complete";
+            _action.text = startsChapterTwo ? "Start Chapter 2" :
+                ReturnToLevels ? "Choose a level" : $"Play Level {number + 1}";
+            bool unlocked = !ReturnToLevels && firstSuccess && !LevelProgress.IsComplete(next);
             _unlock.gameObject.SetActive(unlocked);
-            _nextTitle.text = finished ? "You finished every experiment!" :
-                ReturnToLevels ? "Choose another experiment!" :
-                (unlocked ? "Unlocked: " : "Up next: ") + BenchRecipe.Title(level.NextLevel);
+            if (finished)
+                _nextTitle.text = "You finished every experiment!";
+            else if (startsChapterTwo)
+                _nextTitle.text = unlocked ? "Chapter 2 unlocked!" : "Up next: Missing Formulas";
+            else if (ReturnToLevels)
+                _nextTitle.text = "Choose another experiment!";
+            else
+                _nextTitle.text = (unlocked ? "Unlocked: " : "Up next: ") +
+                    (next.IsChallenge ? $"Challenge Level {number + 1}" : BenchRecipe.Title(next));
             if (unlocked)
             {
                 float textWidth = Mathf.Min(505, _nextTitle.preferredWidth);
@@ -144,8 +162,8 @@ namespace MolecularLab.UI
             _nextTitle.rectTransform.anchoredPosition = new Vector2(unlocked ? 447 : 409, -607);
             _nextTitle.rectTransform.sizeDelta = new Vector2(unlocked ? 505 : 660, 65);
 
-            _from = (completed - (firstSuccess ? 1 : 0)) / (float)levels.Count;
-            _to = completed / (float)levels.Count;
+            _from = Mathf.Max(0, chapterCompleted - (firstSuccess ? 1 : 0)) / (float)chapterTotal;
+            _to = chapterCompleted / (float)chapterTotal;
             _startedAt = Time.unscaledTime;
             _animating = true;
             Animate(reduceMotion ? 2f : 0f);

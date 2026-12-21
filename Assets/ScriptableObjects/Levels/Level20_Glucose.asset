@@ -1,0 +1,24 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b0b0b0b0b0b0b0b0b0b0b0b0b0b0b002, type: 3}
+  m_Name: Level20_Glucose
+  m_EditorClassIdentifier: Assembly-CSharp::MolecularLab.Chemistry.LevelSO
+  title: "Level 20 \u2014 Make Glucose"
+  instructions: Choose the missing formula, then build and react the ingredients.
+  stage1: []
+  stage2: {fileID: 11400000, guid: d3b1ec4bb940fae4c9e5f3f0e7943841, type: 2}
+  nextLevel: {fileID: 0}
+  missingCompound: {fileID: 11400000, guid: a4ace27fba9f87242bae823c4a8eb73d, type: 2}
+  distractors:
+  - {fileID: 11400000, guid: 3e7c11733cb997246b46be3427f9a44e, type: 2}
+  - {fileID: 11400000, guid: d6ad40d9e4dd2ba468a14d86411309e3, type: 2}
+  puzzleHint: Set aside the 12 oxygen atoms in the other product, then tally the rest.

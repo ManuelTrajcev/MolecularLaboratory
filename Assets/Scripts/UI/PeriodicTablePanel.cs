@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using MolecularLab.Chemistry;
 using MolecularLab.Interaction;
+using MolecularLab.Managers;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -69,7 +70,7 @@ namespace MolecularLab.UI
             _tip = Text(page, "Instructions", 930, 70, 820, 57, 33, Mint, "");
             _error = new ErrorBanner(hud, page, round, "Instructions", 930, 70, 850, 80, 33);
             _close = hud.GoldButton(page, "PeriodicClose", 1483, 71, 204, 65, "Close  Esc");
-            _close.onClick.AddListener(Close);
+            _close.onClick.AddListener(() => Close(fromInput: true));
 
             _level = Text(page, "Experiment", 502, 234, 612, 56, 37, Cream, "");
             for (int i = 1; i <= 18; i++)
@@ -207,9 +208,10 @@ namespace MolecularLab.UI
             (occupied ? _close : _shortcuts[0]).Select();
         }
 
-        internal void Close()
+        internal void Close(bool fromInput = false)
         {
             if (!Visible) return;
+            if (fromInput) LabAudio.Play(LabCue.Back);
             if (Choosing) Back();
             _root.gameObject.SetActive(false);
             _hud.EnableControls(true);
@@ -264,6 +266,7 @@ namespace MolecularLab.UI
             if (_chamber.Target && _chamber.Needed(form) == 0)
             {
                 if (Choosing) Back();
+                LabAudio.Play(LabCue.Retry);
                 ShowError("Choose a missing sample below, or close to undo.");
                 return;
             }
@@ -275,6 +278,7 @@ namespace MolecularLab.UI
         {
             if (!Occupied) return false;
             if (Choosing) Back();
+            LabAudio.Play(LabCue.Retry);
             ShowError(OccupiedMessage);
             return true;
         }
@@ -287,6 +291,7 @@ namespace MolecularLab.UI
 
         private void ShowForms(ElementSO element, IReadOnlyList<ElementSample> forms)
         {
+            LabAudio.Play(LabCue.Select);
             _source = _tiles[element];
             Inspect(null);
             _page.interactable = _page.blocksRaycasts = false;
@@ -320,7 +325,7 @@ namespace MolecularLab.UI
                 Text(card.transform, "Explanation", 0, 132, w - 20, 92, 26, Deep, form.Description);
             }
             var back = _hud.GoldButton(_chooser, "FormsBack", 0, 250, 269, 72, "Back  Esc");
-            back.onClick.AddListener(Back);
+            back.onClick.AddListener(() => Back(fromInput: true));
             _choices.Add(back);
             (_choiceHint ? _choiceHint : _choices[0]).Select();
             if (!_choiceHint) _choiceHint = back;
@@ -345,8 +350,9 @@ namespace MolecularLab.UI
             }
         }
 
-        private void Back()
+        private void Back(bool fromInput = false)
         {
+            if (fromInput) LabAudio.Play(LabCue.Back);
             _chooser.gameObject.SetActive(false);
             _page.interactable = _page.blocksRaycasts = true;
             _source.Select();
@@ -361,8 +367,8 @@ namespace MolecularLab.UI
             _error.Tick();
             if (cancel)
             {
-                if (Choosing) Back();
-                else Close();
+                if (Choosing) Back(fromInput: true);
+                else Close(fromInput: true);
                 return;
             }
             var events = EventSystem.current;

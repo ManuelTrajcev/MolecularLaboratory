@@ -4,6 +4,7 @@ using UnityEngine.UI;
 namespace MolecularLab.UI
 {
     [DisallowMultipleComponent]
+    [RequireComponent(typeof(CanvasRenderer))]
     public sealed class CompletionCelebration : MaskableGraphic
     {
         private const int BurstCount = 16;
@@ -25,8 +26,6 @@ namespace MolecularLab.UI
             new(618f, 0f), new(196f, -10f), new(69f, 52f), new(42f, -82f)
         };
 
-        private static readonly float[] ChimeNotes = { 523.251f, 659.255f, 783.991f, 1046.502f };
-
         private struct Ribbon
         {
             public Vector2 Origin;
@@ -46,8 +45,6 @@ namespace MolecularLab.UI
         }
 
         private readonly Ribbon[] _ribbons = new Ribbon[BurstCount + ShowerCount];
-        private AudioSource _audioSource;
-        private AudioClip _chime;
         private uint _randomState;
         private double _startedAt;
         private float _elapsed;
@@ -74,7 +71,6 @@ namespace MolecularLab.UI
             _reducedMotion = reducedMotion;
             _playing = true;
             SetVerticesDirty();
-            PlayChime();
         }
 
         private void Update()
@@ -89,16 +85,7 @@ namespace MolecularLab.UI
         protected override void OnDisable()
         {
             _playing = false;
-            if (_audioSource != null)
-                _audioSource.Stop();
             base.OnDisable();
-        }
-
-        protected override void OnDestroy()
-        {
-            if (_chime != null)
-                Destroy(_chime);
-            base.OnDestroy();
         }
 
         protected override void OnPopulateMesh(VertexHelper mesh)
@@ -237,54 +224,6 @@ namespace MolecularLab.UI
             _randomState ^= _randomState >> 17;
             _randomState ^= _randomState << 5;
             return minimum + (maximum - minimum) * ((_randomState >> 8) * (1f / 16777216f));
-        }
-
-        private void PlayChime()
-        {
-            if (_audioSource == null)
-            {
-                _audioSource = gameObject.AddComponent<AudioSource>();
-                _audioSource.playOnAwake = false;
-                _audioSource.spatialBlend = 0f;
-                _audioSource.volume = 0.36f;
-            }
-
-            if (_chime == null)
-                _chime = CreateChime();
-
-            _audioSource.Stop();
-            _audioSource.clip = _chime;
-            _audioSource.Play();
-        }
-
-        private static AudioClip CreateChime()
-        {
-            const int sampleRate = 44100;
-            const float noteLength = 0.43f;
-            const float spacing = 0.105f;
-            int noteSamples = Mathf.CeilToInt(noteLength * sampleRate);
-            int sampleCount = Mathf.CeilToInt((noteLength + spacing * (ChimeNotes.Length - 1)) * sampleRate);
-            var samples = new float[sampleCount];
-
-            for (int note = 0; note < ChimeNotes.Length; note++)
-            {
-                int start = Mathf.RoundToInt(note * spacing * sampleRate);
-                float angularFrequency = ChimeNotes[note] * 2f * Mathf.PI / sampleRate;
-                float level = 0.21f - 0.024f * note;
-                for (int sample = 0; sample < noteSamples && start + sample < samples.Length; sample++)
-                {
-                    float time = sample / (float)sampleRate;
-                    float attack = Mathf.SmoothStep(0f, 1f, time / 0.017f);
-                    float release = Mathf.SmoothStep(0f, 1f, (noteLength - time) / 0.13f);
-                    float phase = sample * angularFrequency;
-                    float tone = Mathf.Sin(phase) + 0.16f * Mathf.Exp(-18f * time) * Mathf.Sin(2.01f * phase);
-                    samples[start + sample] += tone * level * attack * release * Mathf.Exp(-7.7f * time);
-                }
-            }
-
-            var clip = AudioClip.Create("Level completion chime", samples.Length, 1, sampleRate, false);
-            clip.SetData(samples, 0);
-            return clip;
         }
     }
 }

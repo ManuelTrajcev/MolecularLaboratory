@@ -46,6 +46,7 @@ namespace MolecularLab.UI
         internal BenchPiece Transfer { get; }
         internal bool Modal => _modal.gameObject.activeSelf;
         internal void EnableControls(bool active) => _controls.interactable = _controls.blocksRaycasts = active;
+        internal void HideWorkbench() => _origin.gameObject.SetActive(false);
         internal RectTransform Surface => _surface;
 
         internal BenchHud(Transform parent, Texture2D sheet, TMP_FontAsset font, Sprite round)

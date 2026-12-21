@@ -9,6 +9,7 @@ namespace MolecularLab.Managers
     {
         // Level asset names are the save identifiers and should stay unique and stable.
         private const string CompletionKeyPrefix = "MolecularLab.LevelProgress.Completed.";
+        private const string ChapterKey = "MolecularLab.LevelProgress.Chapter";
 
         private static LevelSO _cachedFirstLevel;
         private static IReadOnlyList<LevelSO> _cachedLevels;
@@ -38,9 +39,34 @@ namespace MolecularLab.Managers
                 && PlayerPrefs.GetInt(CompletionKeyPrefix + level.name) == 1;
         }
 
+        public static bool IsChapterTwoUnlocked(LevelSO first)
+        {
+            bool hasChallenge = false;
+            foreach (var level in GetLevels(first))
+            {
+                if (level.IsChallenge)
+                    hasChallenge = true;
+                else if (!IsComplete(level))
+                    return false;
+            }
+
+            return hasChallenge;
+        }
+
+        public static int PreferredChapter(LevelSO first)
+        {
+            if (!IsChapterTwoUnlocked(first))
+                return 1;
+
+            return PlayerPrefs.GetInt(ChapterKey, 2) == 1 ? 1 : 2;
+        }
+
         public static bool IsUnlocked(LevelSO first, LevelSO level)
         {
             if (level == null)
+                return false;
+
+            if (level.IsChallenge && !IsChapterTwoUnlocked(first))
                 return false;
 
             var levels = GetLevels(first);
@@ -59,7 +85,21 @@ namespace MolecularLab.Managers
                 return false;
 
             _pendingSelection = level;
+            RememberChapter(level);
             return true;
+        }
+
+        internal static void RememberChapter(LevelSO level)
+        {
+            if (level == null)
+                return;
+
+            int chapter = level.IsChallenge ? 2 : 1;
+            if (PlayerPrefs.GetInt(ChapterKey) == chapter)
+                return;
+
+            PlayerPrefs.SetInt(ChapterKey, chapter);
+            PlayerPrefs.Save();
         }
 
         internal static LevelSO ConsumeSelection(LevelSO first)

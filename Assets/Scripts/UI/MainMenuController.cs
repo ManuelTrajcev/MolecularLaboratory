@@ -180,6 +180,7 @@ namespace MolecularLab.UI
 
             // Let the scene loader report a missing scene without locking the menu.
             _startingLab = Application.CanStreamedLevelBeLoaded(levelSelectionSceneName);
+            LabAudio.Play(LabCue.Click);
             SceneFadeManager.LoadScene(levelSelectionSceneName);
         }
 
@@ -199,6 +200,7 @@ namespace MolecularLab.UI
             }
 
             instructionsPanel.SetActive(true);
+            LabAudio.Play(LabCue.Open);
             SelectButton(closeInstructionsButton);
         }
 
@@ -208,6 +210,7 @@ namespace MolecularLab.UI
                 return;
 
             instructionsPanel.SetActive(false);
+            LabAudio.Play(LabCue.Back);
             for (int i = 0; i < _menuButtons.Length; i++)
             {
                 if (_menuButtons[i] != null)
@@ -223,6 +226,7 @@ namespace MolecularLab.UI
             if (InstructionsOpen || _startingLab || SceneFadeManager.IsTransitioning)
                 return;
 
+            LabAudio.Play(LabCue.Back);
 #if UNITY_EDITOR
             UnityEditor.EditorApplication.isPlaying = false;
 #else

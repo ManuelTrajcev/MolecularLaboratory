@@ -1,0 +1,24 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b0b0b0b0b0b0b0b0b0b0b0b0b0b0b002, type: 3}
+  m_Name: Level17_CombustCH4
+  m_EditorClassIdentifier: Assembly-CSharp::MolecularLab.Chemistry.LevelSO
+  title: "Level 17 \u2014 Burn Methane"
+  instructions: Choose the missing formula, then build and react the ingredients.
+  stage1: []
+  stage2: {fileID: 11400000, guid: c0c0c0c0c0c0c0c0c0c0c0c0c0c0c005, type: 2}
+  nextLevel: {fileID: 11400000, guid: 3b978ffebd434500978f5b112e2b2f8b, type: 2}
+  missingCompound: {fileID: 11400000, guid: 3e7c11733cb997246b46be3427f9a44e, type: 2}
+  distractors:
+  - {fileID: 11400000, guid: d6ad40d9e4dd2ba468a14d86411309e3, type: 2}
+  - {fileID: 11400000, guid: a4ace27fba9f87242bae823c4a8eb73d, type: 2}
+  puzzleHint: Two water molecules account for four hydrogen atoms on the product side.

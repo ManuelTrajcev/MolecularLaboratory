@@ -6,9 +6,13 @@ Virtual Laboratory is a keyboard-and-mouse chemistry game for desktop computers 
 
 Choose **Enter Lab** to open [Choose a Level](Assets/Scenes/LevelSelection.unity). **How to Play** shows the first reaction in pictures. Use the mouse, arrow keys, W/S or Tab/Shift+Tab to navigate the menu. Press Enter to select and Esc to close the guide.
 
-The gold tile shows your next experiment. Choose a tile to preview its molecule, then press **Play** or **Replay**. Arrow keys move between tiles, Enter chooses a tile, Tab or Shift+Tab moves between the grid, Play and Back, and Esc returns to the main menu. A padlock tells you which level to finish first.
+The gold tile shows your next experiment. Choose a tile to preview a molecule, then press **Play** or **Replay**. Arrow keys move between tiles, Enter chooses a tile, Tab or Shift+Tab moves between the chapter tabs, grid, Play and Back, and Esc returns to the main menu. A padlock tells you which level to finish first.
 
 Each successful reaction earns a mint checkmark and unlocks the next experiment. Progress is saved locally on this device. Use **Levels** at the guided bench to pick another experiment. Leaving an unfinished experiment discards its current attempt. Replaying or resetting a level keeps your checkmarks.
+
+Finish all ten experiments in **Chapter 1 · Build Molecules** to unlock **Chapter 2 · Missing Formulas**. Levels 11–20 start with a reaction that has one formula missing. Count each kind of atom on both sides, including the numbers in front of the formulas. Click one of the three cards or use the arrow keys or Tab and press Enter. **Hint** gives a counting tip, which also appears after 30 seconds. Esc returns to Levels.
+
+When the equation is complete, choose **Start experiment**. Build the reactants and finish the reaction to earn the checkmark. Reset and Replay start the challenge again with the formula question.
 
 1. Click the **Periodic Table** on the left. Hover over any of the 118 elements or use the arrow keys to see its name, atomic number, mass, state and period. The recipe below the table shows how many of each ingredient you still need.
 2. Click an element tile or a shortcut below the table. Choosing H places [one complete H₂ molecule](Design/PeriodicTable/HydrogenPair.png) on the small chamber.
@@ -21,7 +25,7 @@ Once a sample is ready, move it to the Reaction Chamber before choosing another.
 
 After 30 seconds without progress, a blinking outline shows the next step. It can point to the table, an element, a form or **Make**. Adding a correct sample restarts the timer. When a sample is ready, the hint shows where to move it. Opening Help or switching away pauses the timer.
 
-On the completion screen, move between buttons with Tab or Shift+Tab and press Enter to choose. Press R to replay. Continuing or replaying returns you to the 2D workbench.
+On the completion screen, move between buttons with Tab or Shift+Tab and press Enter to choose. Press R to replay. After Level 10, **Start Chapter 2** takes you to the first missing formula.
 
 | Guided bench | Control |
 | --- | --- |
@@ -56,6 +60,12 @@ python3 -m http.server 8000 --bind 127.0.0.1
 ```
 
 Changes to Unity scripts or assets require a fresh Web build. In **File → Build Profiles**, switch to **Web** and use **Build And Run** in a separate output directory to test the new player. When refreshing the checked-in player, update the generated page, template assets, and Build files together.
+
+## Music and sound effects
+
+[Listen to a 31-second preview](Design/Audio/Preview.mp3) of the original score and effects. **Discovery** continues through the menu and level selection. **Experiment** plays at a slower pace during puzzles and reactions. Both chapters end with a longer celebration tune.
+
+[LabAudio](Assets/Scripts/Managers/LabAudio.cs) starts automatically, crossfades the two tracks and lowers the music for correct answers and celebrations. The [audio files](Assets/Resources/LabAudio) are 44.1 kHz WAVs. Keep each effect’s filename aligned with its `LabCue` name when replacing a sound.
 
 ## Project layout
 

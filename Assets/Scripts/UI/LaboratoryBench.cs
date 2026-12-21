@@ -38,6 +38,7 @@ namespace MolecularLab.UI
         private ChamberAssembly _chamber;
         private BenchHud _hud;
         private CompletionPanel _completion;
+        private FormulaChallenge _challenge;
         private BenchPresentation _view;
         private PeriodicTablePanel _table;
         private BenchGuidance _guidance;
@@ -82,17 +83,20 @@ namespace MolecularLab.UI
             _chamber = new ChamberAssembly(_bench, elements, elementalForms);
             _table = new PeriodicTablePanel(_hud, _bench, _chamber, elements,
                 tableFrame, elementInfo, progressSprite, Prepare, ReadyFormula);
+            _challenge = new FormulaChallenge(_hud, tableFrame, progressSprite, OpenLevelSelection, StartExperiment);
             _guidance = new BenchGuidance(_hud, _table, _bench);
             _hud.Table.onClick.AddListener(() =>
             {
-                if (_bench.Busy || _bench.Completed || SceneFadeManager.IsTransitioning) return;
+                if (_levels.FormulaPending || _bench.Busy || _bench.Completed || SceneFadeManager.IsTransitioning) return;
                 Cancel();
                 _hintUntil = 0;
+                LabAudio.Play(LabCue.Open);
                 _table.Open();
             });
             _hud.Make.onClick.AddListener(Combine);
             _hud.Undo.onClick.AddListener(() =>
             {
+                if (_chamber.Parts.Count > 0) LabAudio.Play(LabCue.Undo);
                 _chamber.Undo();
                 _hintUntil = 0;
                 _dirty = true;
@@ -104,8 +108,8 @@ namespace MolecularLab.UI
             _hud.Levels.onClick.AddListener(OpenLevelSelection);
             _hud.Reset.onClick.AddListener(() =>
             {
-                if (_movingGroup) Cancel();
-                else _bench.Restart();
+                if (_movingGroup) CancelPick();
+                else Restart();
             });
             _levels.LevelChanged += BeginLevel;
             if (_levels.CurrentLevel) BeginLevel();
@@ -135,6 +139,26 @@ namespace MolecularLab.UI
             _navigation.Clear();
             _feedback.Clear();
             _table.Close();
+            _challenge.Hide();
+            if (_levels.FormulaPending)
+            {
+                _hud.HideWorkbench();
+                _challenge.Show(_levels.CurrentLevel);
+                return;
+            }
+            OpenWorkbench();
+        }
+
+        private void StartExperiment(CompoundSO answer)
+        {
+            if (!_levels.ConfirmFormula(answer)) return;
+            LabAudio.Play(LabCue.Click);
+            _challenge.Hide();
+            OpenWorkbench();
+        }
+
+        private void OpenWorkbench()
+        {
             _hud.SetLevel(_levels.CurrentLevel);
             _navigation.Add(_hud.Table);
             _navigation.Add(_hud.Make);
@@ -161,6 +185,9 @@ namespace MolecularLab.UI
         {
             Cancel();
             _guidance.Reset();
+            var next = _levels.CurrentLevel.NextLevel;
+            bool chapterEnd = !next || next.IsChallenge != _levels.CurrentLevel.IsChallenge;
+            LabAudio.Play(chapterEnd ? LabCue.Finale : LabCue.Success);
             _view.ShowProducts(_levels.CurrentLevel, reduceCompletionMotion);
             _completion.Show(_levels, firstSuccess, reduceCompletionMotion);
             _navigation.Clear();
@@ -182,14 +209,25 @@ namespace MolecularLab.UI
             }
             _completion.Hide();
             EventSystem.current?.SetSelectedGameObject(null);
-            if (replay) _bench.Restart();
-            else _bench.Next();
+            if (replay) Restart();
+            else
+            {
+                LabAudio.Play(LabCue.Click);
+                _bench.Next();
+            }
+        }
+
+        private void Restart()
+        {
+            LabAudio.Play(LabCue.Click);
+            _bench.Restart();
         }
 
         private void ToggleHelp()
         {
             Cancel();
             _hud.ShowHelp(!_hud.Modal, _levels.CurrentLevel);
+            LabAudio.Play(_hud.Modal ? LabCue.Open : LabCue.Back);
             Select(_hud.Modal ? _hud.Close : Primary());
         }
 
@@ -197,6 +235,7 @@ namespace MolecularLab.UI
         {
             if (_hud.Modal || SceneFadeManager.IsTransitioning) return;
             Cancel();
+            LabAudio.Play(LabCue.Back);
             EventSystem.current?.SetSelectedGameObject(null);
             SceneFadeManager.LoadScene("LevelSelection");
         }
@@ -217,6 +256,7 @@ namespace MolecularLab.UI
         {
             if (_bench.Ready) return;
             _sample = sample;
+            var cue = LabCue.Sample;
             if (_chamber.TryAdd(sample))
                 _guidance.Reset();
             else if (!sample.Ingredient || _bench.Remaining(sample.Ingredient) == 0)
@@ -225,9 +265,11 @@ namespace MolecularLab.UI
                 _guidance.Reset();
             else
             {
+                cue = LabCue.Retry;
                 _hint = "Couldn’t prepare that ingredient. Try again.";
                 _hintUntil = Time.unscaledTime + 2;
             }
+            LabAudio.Play(cue);
             _dirty = true;
         }
 
@@ -237,12 +279,14 @@ namespace MolecularLab.UI
             UpdateMakeScale(false);
             if (_bench.TryPrepare(_chamber.Target, _chamber.Yield(_chamber.Target)))
             {
+                LabAudio.Play(LabCue.Combine);
                 _guidance.Reset();
                 _hintUntil = 0;
                 _chamber.Reset();
             }
             else
             {
+                LabAudio.Play(LabCue.Retry);
                 _hint = "Couldn’t join these samples. Try again.";
                 _hintUntil = Time.unscaledTime + 2;
             }
@@ -261,16 +305,17 @@ namespace MolecularLab.UI
                 if (!_movingGroup) return;
                 Vector2 point = _hud.Point(position);
                 if (Valid(point)) Commit();
-                else if (Vector2.Distance(point, _down) > 12) Cancel();
+                else if (Vector2.Distance(point, _down) > 12) CancelPick();
             };
             button.onClick.AddListener(() =>
             {
-                if (BeginPick()) Commit();
+                if (BeginPick(playSound: false)) Commit();
             });
         }
 
-        private bool BeginPick()
+        private bool BeginPick(bool playSound = true)
         {
+            bool wasHolding = _movingGroup;
             Cancel();
             if (SceneFadeManager.IsTransitioning || !_levels.BenchActive || _hud.Modal || _bench.Completed || _bench.Busy)
                 return false;
@@ -279,6 +324,7 @@ namespace MolecularLab.UI
             _preview = _bench.DoubleBatch && !_bench.DiscardExtra ? new Vector2(675, 456) : new Vector2(780, 444);
             _movingGroup = true;
             _view.Hold(_bench.Placed, CurrentShape);
+            if (playSound && !wasHolding) LabAudio.Play(LabCue.PickUp);
             return true;
         }
 
@@ -290,7 +336,12 @@ namespace MolecularLab.UI
         private void Commit()
         {
             if (!_movingGroup) return;
-            if (Cancelling || (!Application.isFocused && !Application.isBatchMode))
+            if (Cancelling)
+            {
+                CancelPick();
+                return;
+            }
+            if (!Application.isFocused && !Application.isBatchMode)
             {
                 Cancel();
                 return;
@@ -299,6 +350,7 @@ namespace MolecularLab.UI
             Cancel();
             if (_bench.Preview)
             {
+                LabAudio.Play(LabCue.Retry);
                 _bench.DiscardPreview();
                 ElementSample replacement = null;
                 foreach (var part in _chamber.Choices)
@@ -315,16 +367,24 @@ namespace MolecularLab.UI
             }
             else if (_bench.TryStage())
             {
+                LabAudio.Play(_bench.Reacting ? LabCue.Reaction : LabCue.Place);
                 _guidance.Reset();
                 _view.Stage(atoms, _total);
                 _chamber.Reset();
             }
             else
             {
+                LabAudio.Play(LabCue.Retry);
                 _hint = "Try that drop again.";
                 _hintUntil = Time.unscaledTime + 1.3f;
             }
             _dirty = true;
+        }
+
+        private void CancelPick()
+        {
+            if (_movingGroup) LabAudio.Play(LabCue.Back);
+            Cancel();
         }
 
         private void Cancel()
@@ -376,6 +436,12 @@ namespace MolecularLab.UI
             // Frame the bench and show the first cue while the new scene fades in.
             var keyboard = Keyboard.current;
             bool input = !SceneFadeManager.IsTransitioning && Application.isFocused && keyboard != null;
+            if (_levels.FormulaPending)
+            {
+                _view.Tick(Vector2.zero, 0, false);
+                _challenge.Tick(input ? keyboard : null);
+                return;
+            }
             if (_completion.Visible)
             {
                 UpdateMakeScale(false);
@@ -407,9 +473,9 @@ namespace MolecularLab.UI
                 if (keyboard.yKey.wasPressedThisFrame || (_hud.Modal && keyboard.escapeKey.wasPressedThisFrame))
                     ToggleHelp();
                 else if (!_hud.Modal && keyboard.rKey.wasPressedThisFrame)
-                    _bench.Restart();
+                    Restart();
                 else if (Cancelling)
-                    Cancel();
+                    CancelPick();
                 Navigate(keyboard, mouse);
             }
             UpdateMakeScale(!_hud.Modal && !_bench.Busy && _chamber.Complete && _hud.Make.isActiveAndEnabled);
