@@ -2,13 +2,13 @@
 
 [Original concept](ChooseALevel.png) · [First visit](FirstVisit.png) · [Level 4 unlocked](UnitySelector.png) · [All ten completed](Completed.png)
 
-Open [MainMenu.unity](../../Assets/Scenes/MainMenu.unity) and choose **Enter Lab**. To edit the board, open [LevelSelection.unity](../../Assets/Scenes/LevelSelection.unity). Its canvas contains all ten buttons, the progress bar, the experiment title, the hint and the Play and Back controls. The preview creates its model when Play Mode starts.
+Open [MainMenu.unity](../../Assets/Scenes/MainMenu.unity) and choose **Enter Lab**. To edit the board, open [LevelSelection.unity](../../Assets/Scenes/LevelSelection.unity). Its canvas contains all ten buttons, the progress bar, the experiment title, the hint and the Play and Menu controls. The preview creates its model when Play Mode starts.
 
 ## Interaction
 
 The [chapter tabs](../Chapter2/Plan.md) replace the progress bar at runtime. Each shows its own count and uses the same ten tiles. Chapter 2 unlocks when all ten original experiments are complete.
 
-Arrow keys move the cream focus ring. Enter selects a tile. Tab and Shift+Tab move among the chapters, grid, Play and Back. Esc goes back to the menu. The gold tile shows the next new experiment, even while a student previews a completed one. Choosing a padlock makes it wiggle and explains what to finish. The Play button keeps the last playable choice.
+Arrow keys move the cream focus ring. Enter selects a tile. Tab and Shift+Tab move among the chapters, grid, Play and Menu. The **Menu** button and Esc both return to the main menu. The gold tile shows the next new experiment, even while a student previews a completed one. Choosing a padlock makes it wiggle and explains what to finish. The Play button keeps the last playable choice.
 
 **Levels** returns from the guided bench, including after a successful reaction. Leaving a level discards the current attempt and keeps earned checkmarks.
 

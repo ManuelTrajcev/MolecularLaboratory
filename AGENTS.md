@@ -32,4 +32,4 @@ Virtual Laboratory for Material Structure at the Molecular Level is an education
 
 ## Agent workflow
 
-When sub-agents are available and the session permits delegation, prefer `gpt-6.3-astra` at high reasoning effort for planning, complex reasoning, and integration review. Prefer `gpt-6.2-sol` at low or medium reasoning effort for scoped implementation and simpler tasks. Give each sub-agent a clear deliverable and file ownership, then review the combined changes and verify the result from the normal entry points.
+When sub-agents are available and the session permits delegation, use `gpt-6.3-astra` at extra-high reasoning effort for planning, complex reasoning, and integration review. Then delegate scoped implementation and simpler tasks to `gpt-6.2-sol` at low or medium reasoning effort. Give each sub-agent a clear deliverable and file ownership, then review the combined changes and verify the result from the normal entry points.

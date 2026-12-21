@@ -6,14 +6,14 @@ Open [MainMenu.unity](../../Assets/Scenes/MainMenu.unity) in Unity 6000.3.9f1 an
 
 ## Artwork and controls
 
-The logo uses the spelling **Molecular Laboratory** from the approved concept. The four button labels are the only TextMesh Pro objects in the menu scene. The textures are in [Assets/Art/MainMenu](../../Assets/Art/MainMenu).
+The logo uses the spelling **Molecular Laboratory** from the approved concept. The four button labels and the How to Play caption use TextMesh Pro. The menu textures are in [Assets/Art/MainMenu](../../Assets/Art/MainMenu).
 
 | Asset | What it controls |
 | --- | --- |
 | DiscoveryBench.png | The classroom, chalkboard, projector and logo form a single background. |
 | AtomSurfaces.png | Artwork for H and Cl, including both symbols. The two atlas regions on **Hydrogen Chloride** set the centers and radii. |
 | MenuControls.png | Text-free button faces and icons. Each **Artwork** child uses a separate UV rectangle from this sheet. |
-| HowToPlay.png | One illustrated card shows all three steps together. The separate **Close (Esc)** button works with the mouse and keyboard. Refresh the card when the first reaction or keyboard shortcuts change. |
+| [BenchGuide.png](../../Assets/Art/Laboratory/BenchGuide.png) | One illustrated card shows all three steps together. The caption below it explains that players can click through the steps or use the listed controls. Click **Close** or press Esc to dismiss the guide. Refresh the card when the first reaction or keyboard shortcuts change. |
 
 [MenuMolecule](../../Assets/Scripts/UI/MenuMolecule.cs) creates two spheres and a cylinder in Play Mode. They move together around a common pivot. [MenuMolecule.shader](../../Assets/Shaders/MenuMolecule.shader) maps the letters to the spheres and shades the metal bond. The model stays separate from the lab simulation and has no colliders.
 

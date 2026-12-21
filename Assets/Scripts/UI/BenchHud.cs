@@ -39,6 +39,7 @@ namespace MolecularLab.UI
         internal Button Help { get; }
         internal Button Close { get; }
         internal Button Reset { get; }
+        internal Button Menu { get; }
         internal Button Levels { get; }
         internal Button Drop { get; }
         internal Button Make { get; }
@@ -82,6 +83,9 @@ namespace MolecularLab.UI
             _resetKey = Keycap(Reset.transform, "R", -56, 63);
             _resetLabel = Label(Reset.transform, "Label", 36, 0, 108, 50, 30, Cream);
             _resetLabel.text = "Reset";
+            var menuPanel = Art(_origin, "Main menu", Pill, 890, 55, 188, 88).rectTransform;
+            Menu = ActionButton(menuPanel, "BenchMenu", 0, 0, 164, 68);
+            Label(Menu.transform, "Label", 0, 0, 132, 50, 30, Cream).text = "Menu";
             var levelsPanel = Art(_origin, "Level selection", Pill, 1094, 55, 188, 88).rectTransform;
             Levels = ActionButton(levelsPanel, "BenchLevels", 0, 0, 164, 68);
             Label(Levels.transform, "Label", 0, 0, 132, 50, 30, Cream).text = "Levels";
@@ -130,7 +134,7 @@ namespace MolecularLab.UI
             _helpText = Label(_modal, "Guide", 0, -22, 942, 320, 36, Cream);
             _helpText.alignment = TextAlignmentOptions.MidlineLeft;
             _helpText.lineSpacing = 14;
-            Close = GoldButton(_modal, "Close", 0, 185, 298, 91, "Close  (Esc)");
+            Close = GoldButton(_modal, "Close", 0, 185, 190, 91, "Close");
             _modal.gameObject.SetActive(false);
         }
 

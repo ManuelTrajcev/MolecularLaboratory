@@ -22,7 +22,7 @@ namespace MolecularLab.UI
         private readonly Sprite _round;
         private readonly RectTransform _root, _board, _choices;
         private readonly TextMeshProUGUI _chapter, _question, _left, _right, _feedback;
-        private readonly Button _levels, _hint, _start;
+        private readonly Button _menu, _levels, _hint, _start;
         private readonly ErrorBanner _error;
         private readonly List<Button> _navigation = new();
         private readonly List<FormulaCard> _cards = new();
@@ -31,7 +31,8 @@ namespace MolecularLab.UI
         private CompoundSO _answer;
         private float _opened, _idle;
 
-        internal FormulaChallenge(BenchHud hud, Texture2D frame, Sprite round, Action back, Action<CompoundSO> start)
+        internal FormulaChallenge(BenchHud hud, Texture2D frame, Sprite round,
+            Action openMenu, Action openLevels, Action<CompoundSO> start)
         {
             _hud = hud;
             _round = round;
@@ -41,12 +42,14 @@ namespace MolecularLab.UI
             _board = Box(_root, "Formula board", 0, 0, 1330, 812);
             _board.gameObject.AddComponent<RawImage>().texture = frame;
 
-            _levels = hud.GoldButton(_board, "FormulaLevels", -497, -314, 190, 68, "Levels");
-            _levels.onClick.AddListener(() => back());
-            _hint = hud.GoldButton(_board, "FormulaHint", 497, -314, 190, 68, "Hint");
+            _menu = hud.GoldButton(_board, "FormulaMenu", -534, -336, 144, 68, "Menu");
+            _menu.onClick.AddListener(() => openMenu());
+            _levels = hud.GoldButton(_board, "FormulaLevels", -372, -336, 144, 68, "Levels");
+            _levels.onClick.AddListener(() => openLevels());
+            _hint = hud.GoldButton(_board, "FormulaHint", 534, -336, 144, 68, "Hint");
             _hint.onClick.AddListener(() => Hint(fromInput: true));
-            _chapter = hud.Label(_board, "Chapter", 0, -340, 690, 46, 30, Mint);
-            _question = hud.Label(_board, "Question", 0, -273, 785, 85, 59, Cream);
+            _chapter = hud.Label(_board, "Chapter", 0, -336, 550, 46, 30, Mint);
+            _question = hud.Label(_board, "Question", 0, -264, 785, 72, 59, Cream);
 
             var strip = Box(_board, "Equation", 0, -120, 1112, 176);
             var background = strip.gameObject.AddComponent<Image>();
@@ -70,7 +73,7 @@ namespace MolecularLab.UI
             _error = new ErrorBanner(hud, _board, round, "Try again", 0, 318, 1138, 80, 34);
             _start = hud.GoldButton(_board, "FormulaContinue", 325, 318, 428, 87, "Start experiment");
             _start.onClick.AddListener(() => start(_answer));
-            foreach (var button in new[] { _levels, _hint, _start })
+            foreach (var button in new[] { _menu, _levels, _hint, _start })
             {
                 button.navigation = new Navigation { mode = Navigation.Mode.None };
                 MenuButtonFeedback.Attach(button);
@@ -119,6 +122,7 @@ namespace MolecularLab.UI
                 _navigation.Add(card.Button);
             }
             _navigation.Add(_hint);
+            _navigation.Add(_menu);
             _navigation.Add(_levels);
             _navigation[0].Select();
         }
@@ -186,6 +190,7 @@ namespace MolecularLab.UI
             _start.gameObject.SetActive(true);
             _navigation.Clear();
             _navigation.Add(_start);
+            _navigation.Add(_menu);
             _navigation.Add(_levels);
             _start.Select();
         }
@@ -195,7 +200,8 @@ namespace MolecularLab.UI
             float t = Mathf.Clamp01((Time.unscaledTime - _opened) / .24f);
             _board.localScale = Vector3.one * (1 - .1f * (1 - t) * (1 - t));
             _error.Tick();
-            if (!SceneFadeManager.IsTransitioning && Application.isFocused && !_answer)
+            if (SceneFadeManager.IsTransitioning) return;
+            if (Application.isFocused && !_answer)
             {
                 _idle += Time.unscaledDeltaTime;
                 if (_idle >= 30) Hint();
@@ -222,7 +228,7 @@ namespace MolecularLab.UI
             var selected = events.currentSelectedGameObject;
             foreach (var card in _cards) card.Tick(!_answer && selected == card.Button.gameObject);
             foreach (var button in _navigation)
-                if (button == _start || button == _levels || button == _hint)
+                if (button == _start || button == _menu || button == _levels || button == _hint)
                     button.GetComponent<MenuButtonFeedback>().ShowFocus(selected == button.gameObject);
         }
     }

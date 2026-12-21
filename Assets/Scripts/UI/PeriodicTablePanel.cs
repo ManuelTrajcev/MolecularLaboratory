@@ -69,7 +69,7 @@ namespace MolecularLab.UI
             Text(page, "Heading", 263, 69, 448, 77, 63, Cream, "Periodic Table");
             _tip = Text(page, "Instructions", 930, 70, 820, 57, 33, Mint, "");
             _error = new ErrorBanner(hud, page, round, "Instructions", 930, 70, 850, 80, 33);
-            _close = hud.GoldButton(page, "PeriodicClose", 1483, 71, 204, 65, "Close  Esc");
+            _close = hud.GoldButton(page, "PeriodicClose", 1517, 71, 136, 65, "Close");
             _close.onClick.AddListener(() => Close(fromInput: true));
 
             _level = Text(page, "Experiment", 502, 234, 612, 56, 37, Cream, "");

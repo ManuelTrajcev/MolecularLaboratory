@@ -4,11 +4,11 @@ Virtual Laboratory is a keyboard-and-mouse chemistry game for desktop computers 
 
 ## Playing the game
 
-Choose **Enter Lab** to open [Choose a Level](Assets/Scenes/LevelSelection.unity). **How to Play** shows the first reaction in pictures. Use the mouse, arrow keys, W/S or Tab/Shift+Tab to navigate the menu. Press Enter to select and Esc to close the guide.
+Choose **Enter Lab** to open [Choose a Level](Assets/Scenes/LevelSelection.unity). **How to Play** shows the first reaction in pictures. You can click through every step or use the controls shown in the guide. Use the mouse, arrow keys, W/S or Tab/Shift+Tab to navigate the menu. Press Enter to select. Click **Close** or press Esc to dismiss the guide.
 
-The gold tile shows your next experiment. Choose a tile to preview a molecule, then press **Play** or **Replay**. Arrow keys move between tiles, Enter chooses a tile, Tab or Shift+Tab moves between the chapter tabs, grid, Play and Back, and Esc returns to the main menu. A padlock tells you which level to finish first.
+The gold tile shows your next experiment. Choose a tile to preview a molecule, then press **Play** or **Replay**. Arrow keys move between tiles and Enter chooses a tile. Tab or Shift+Tab moves between the chapter tabs, grid, Play and Menu. Click **Menu** or press Esc to return to the main menu. A padlock tells you which level to finish first.
 
-Each successful reaction earns a mint checkmark and unlocks the next experiment. Progress is saved locally on this device. Use **Levels** at the guided bench to pick another experiment. Leaving an unfinished experiment discards its current attempt. Replaying or resetting a level keeps your checkmarks.
+Each successful reaction earns a mint checkmark and unlocks the next experiment. Progress is saved locally on this device. At the bench or on a formula question, choose **Levels** to pick another experiment or **Menu** to return to the main menu. Leaving an unfinished experiment discards its current attempt. Replaying or resetting a level keeps your checkmarks.
 
 Finish all ten experiments in **Chapter 1 · Build Molecules** to unlock **Chapter 2 · Missing Formulas**. Levels 11–20 start with a reaction that has one formula missing. Count each kind of atom on both sides, including the numbers in front of the formulas. Click one of the three cards or use the arrow keys or Tab and press Enter. **Hint** gives a counting tip, which also appears after 30 seconds. Esc returns to Levels.
 

@@ -83,7 +83,8 @@ namespace MolecularLab.UI
             _chamber = new ChamberAssembly(_bench, elements, elementalForms);
             _table = new PeriodicTablePanel(_hud, _bench, _chamber, elements,
                 tableFrame, elementInfo, progressSprite, Prepare, ReadyFormula);
-            _challenge = new FormulaChallenge(_hud, tableFrame, progressSprite, OpenLevelSelection, StartExperiment);
+            _challenge = new FormulaChallenge(_hud, tableFrame, progressSprite,
+                OpenMainMenu, OpenLevelSelection, StartExperiment);
             _guidance = new BenchGuidance(_hud, _table, _bench);
             _hud.Table.onClick.AddListener(() =>
             {
@@ -105,6 +106,7 @@ namespace MolecularLab.UI
             _hud.Drop.onClick.AddListener(Commit);
             _hud.Help.onClick.AddListener(ToggleHelp);
             _hud.Close.onClick.AddListener(ToggleHelp);
+            _hud.Menu.onClick.AddListener(OpenMainMenu);
             _hud.Levels.onClick.AddListener(OpenLevelSelection);
             _hud.Reset.onClick.AddListener(() =>
             {
@@ -164,6 +166,7 @@ namespace MolecularLab.UI
             _navigation.Add(_hud.Make);
             _navigation.Add(_hud.Undo);
             _navigation.Add(_hud.Transfer);
+            _navigation.Add(_hud.Menu);
             _navigation.Add(_hud.Levels);
             _navigation.Add(_hud.Help);
             _navigation.Add(_hud.Reset);
@@ -231,13 +234,17 @@ namespace MolecularLab.UI
             Select(_hud.Modal ? _hud.Close : Primary());
         }
 
-        private void OpenLevelSelection()
+        private void OpenMainMenu() => LeaveLab("MainMenu");
+
+        private void OpenLevelSelection() => LeaveLab("LevelSelection");
+
+        private void LeaveLab(string sceneName)
         {
-            if (_hud.Modal || SceneFadeManager.IsTransitioning) return;
+            if (_hud.Modal || _table.Visible || SceneFadeManager.IsTransitioning) return;
             Cancel();
             LabAudio.Play(LabCue.Back);
             EventSystem.current?.SetSelectedGameObject(null);
-            SceneFadeManager.LoadScene("LevelSelection");
+            SceneFadeManager.LoadScene(sceneName);
         }
 
         private Button Primary() => _completion.Visible ? _completion.Next :
