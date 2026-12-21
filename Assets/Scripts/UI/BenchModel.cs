@@ -43,14 +43,14 @@ namespace MolecularLab.UI
             };
         }
 
-        public void Initialize(IReadOnlyList<ElementSO> elements, bool bonded, float maxWidth, float maxHeight,
+        internal void Initialize(IReadOnlyList<ElementSO> elements, bool bonded, float maxWidth, float maxHeight,
             Texture2D atlas, Shader shader, TMP_FontAsset font, bool selectionPreview = false,
-            bool completedProduct = false)
+            bool completedProduct = false, SampleShape shape = SampleShape.Default)
         {
             if (elements == null || elements.Count == 0 || shader == null || maxWidth <= 0f || maxHeight <= 0f)
                 return;
 
-            var layout = new BenchGeometry(elements, bonded, maxWidth, maxHeight, completedProduct);
+            var layout = new BenchGeometry(elements, bonded, maxWidth, maxHeight, completedProduct, shape);
             bool carbonDioxidePreview = selectionPreview && layout.IsCarbonDioxide;
             bool projector = selectionPreview || completedProduct;
             if (carbonDioxidePreview)
@@ -95,7 +95,7 @@ namespace MolecularLab.UI
                 }
 
                 AddRenderer(sphere, _sphereMesh, surface);
-                if (!usesAtlas)
+                if (!usesAtlas && (shape == SampleShape.Default || layout.Atoms.Count <= 8))
                 {
                     Transform label = CreateLabel(atom, color, font, projector);
                     if (projector)
@@ -112,14 +112,19 @@ namespace MolecularLab.UI
             var contact = new MaterialPropertyBlock();
             foreach (var (first, second, order) in layout.Bonds)
             {
-                if (carbonDioxidePreview || completedProduct && order == 2)
-                {
-                    CreateBond(layout.Atoms[first], layout.Atoms[second], contact, 0.14f, -0.21f);
-                    CreateBond(layout.Atoms[first], layout.Atoms[second], contact, 0.14f, 0.21f);
-                }
-                else
+                bool showBondOrder = !projector || carbonDioxidePreview || (completedProduct && order == 2);
+                if (!showBondOrder || order == 1)
                 {
                     CreateBond(layout.Atoms[first], layout.Atoms[second], contact);
+                    continue;
+                }
+
+                float radius = order == 2 ? 0.14f : 0.11f;
+                float spacing = order == 2 ? 0.42f : 0.32f;
+                for (int i = 0; i < order; i++)
+                {
+                    float offset = (i - (order - 1) * 0.5f) * spacing;
+                    CreateBond(layout.Atoms[first], layout.Atoms[second], contact, radius, offset);
                 }
             }
         }

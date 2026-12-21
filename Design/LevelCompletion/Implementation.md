@@ -2,7 +2,7 @@
 
 [Watch the celebration](Celebration.mp4) · [Level 4](UnityResult.png) · [Final reaction](LabComplete.png) · [Approved concept](LevelComplete.png)
 
-From **Enter Lab**, choose an experiment and finish its reaction. [LaboratoryBench](../../Assets/Scripts/UI/LaboratoryBench.cs) presents the result inside [the laboratory scene](../../Assets/Scenes/Laboratory%20-%20new%20models.unity). It restores the guided bench or first-person room when the student replays or continues.
+From **Enter Lab**, choose an experiment and finish its reaction. [LaboratoryBench](../../Assets/Scripts/UI/LaboratoryBench.cs) presents the result inside [the laboratory scene](../../Assets/Scenes/Laboratory%20-%20new%20models.unity). It restores the guided bench when the student replays or continues.
 
 - **Play Level** advances to the next experiment. The gold button has focus as soon as the reaction finishes.
 - **Replay** or **R** resets the attempt and preserves completed levels. The next experiment stays available without another unlock notice.
@@ -12,7 +12,7 @@ From **Enter Lab**, choose an experiment and finish its reaction. [LaboratoryBen
 
 [CompletionPanel](../../Assets/Scripts/UI/CompletionPanel.cs) displays the saved count, next experiment, product summary and equation. The title art, trophy, badges and secondary controls share a [transparent sheet](../../Assets/Art/Laboratory/Celebration.png). The lab and chamber are a separate [background](../../Assets/Art/Laboratory/ResultBench.png). The classroom artwork and interface share a 1672 × 941 reference frame.
 
-[BenchPresentation](../../Assets/Scripts/UI/BenchPresentation.cs) creates one 3D model per product from the accepted recipe. The iron oxide display shows two separate formula units. The glucose display uses the open-chain form and six oxygen molecules. The models illustrate composition and connectivity at a readable scale.
+[BenchPresentation](../../Assets/Scripts/UI/BenchPresentation.cs) creates one 3D model per product from the accepted recipe. The [iron oxide display](Rust.png) shows two formula units. Each uses six Fe–O links to illustrate a small part of the [hematite crystal structure](https://www.nature.com/articles/ncomms10661). The [level selector](RustSelector.png) uses the same geometry. The glucose display uses the open-chain form and six oxygen molecules. The models illustrate composition and connectivity at a readable scale.
 
 [CompletionCelebration](../../Assets/Scripts/UI/CompletionCelebration.cs) draws tumbling confetti behind the models and plays a short four-note chime. Enable **Reduce Completion Motion** on the Laboratory Bench component to show the finished state immediately with stationary ribbons and products.
 

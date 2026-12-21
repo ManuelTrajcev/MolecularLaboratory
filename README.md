@@ -10,35 +10,27 @@ The gold tile shows your next experiment. Choose a tile to preview its molecule,
 
 Each successful reaction earns a mint checkmark and unlocks the next experiment. Progress is saved locally on this device. Use **Levels** at the guided bench to pick another experiment. Leaving an unfinished experiment discards its current attempt. Replaying or resetting a level keeps your checkmarks.
 
-1. Follow the yellow arrow to an element. Drag it onto the **Small Molecule Chamber** and release when the ring lights up. You can also click the element, then click the chamber.
-2. Add the next atom until the ingredient is ready. Some recipes use a single atom.
-3. Move the finished ingredient to the **Reaction Chamber** on the right. The counters track how many of each ingredient you have added.
-4. [See what you made](Design/LevelCompletion/Implementation.md) and choose **Play Level …** to continue, **Replay** to try the same experiment, or **Levels** to return to the selector. After the last reaction, **Choose a level** opens the completed set.
+1. Click the **Periodic Table** on the left. Hover over any of the 118 elements or use the arrow keys to see its name, atomic number, mass, state and period. The recipe below the table shows how many of each ingredient you still need.
+2. Click an element tile or a shortcut below the table. Choosing H places [one complete H₂ molecule](Design/PeriodicTable/HydrogenPair.png) on the small chamber.
+3. If the element has several forms, choose one. For example, click O and choose [O₂](Design/PeriodicTable/OxygenDirect.png) or [O₃](Design/PeriodicTable/Ozone.png). The molecule appears with all its atoms joined.
+4. When the **Small Molecule Chamber** shows a recipe, collect each sample there. In [Level 7](Design/PeriodicTable/Walkthrough.mp4), click **C** once to add a carbon atom. Open the table twice more and choose H each time to add two H₂ pairs. Click [Make CH₄](Design/PeriodicTable/MethaneReady.png) to join them. **Undo** removes the last sample.
+5. Drag each finished molecule onto the **Reaction Chamber**, or click the molecule and then the chamber. You can also press Enter. In [Level 8](Design/PeriodicTable/WaterReady.png), two H₂ pairs and one O₂ pair make two H₂O molecules. The chamber discards the extra one. In Level 10, both are needed, so move them one at a time.
+6. [See what you made](Design/LevelCompletion/Implementation.md) and choose **Play Level …** to continue, **Replay** to try the same experiment, or **Levels** to return to the selector. After the last reaction, **Choose a level** opens the completed set.
 
-The completion screen works at the guided bench and in the first-person room. Move between buttons with Tab or Shift+Tab and press Enter to choose. Press R to replay. You can use the buttons as soon as the reaction finishes. Continuing or replaying returns you to the mode you were using.
+Once a sample is ready, move it to the Reaction Chamber before choosing another. You can still browse the table. If the sample doesn’t fit the recipe, the chamber clears it and gives you a hint. Your reaction count stays the same.
+
+After 30 seconds without progress, a blinking outline shows the next step. It can point to the table, an element, a form or **Make**. Adding a correct sample restarts the timer. When a sample is ready, the hint shows where to move it. Opening Help or switching away pauses the timer.
+
+On the completion screen, move between buttons with Tab or Shift+Tab and press Enter to choose. Press R to replay. Continuing or replaying returns you to the 2D workbench.
 
 | Guided bench | Control |
 | --- | --- |
-| Select and place | Tab or Shift+Tab to move focus, Enter to place the selected atom or transfer a finished ingredient |
-| Cancel a pick | Esc or right-click |
-| Help | Y |
+| Open and select | Enter to open the table, choose the focused ingredient or transfer the prepared sample |
+| Browse | Arrow keys to explore the table. Tab or Shift+Tab to cycle through remaining ingredients and Close, or through choices in a popup |
+| Build a molecule | Enter to add the focused sample, then Enter on Make to join the samples. Tab to reach Undo. |
+| Cancel a pick or close a popup | Esc or right-click |
+| Help | Y to open or close. Esc or the Close button also returns to the bench. |
 | Restart this level | R or Reset |
-| Explore the room | Open Help and choose Explore lab. Press B to return to the bench. Switching modes restarts the current level. |
-
-### First-person exploration
-
-Click the room to capture the mouse. Read the equation on the table to your right and pick elements from the full Periodic Table. Both modes use the same ten reactions.
-
-| In the lab | Control |
-| --- | --- |
-| Look and move | Mouse to look, **WASD** to move, **Space/C** to rise or descend |
-| Move faster or more precisely | Hold **Shift** for speed or **Ctrl** for precision |
-| Select or grab | **Left-click** to select. Hold left mouse and drag an atom or molecule, then release to drop it. |
-| Adjust a held piece | Aim at a chamber for assisted placement. Hold **Ctrl** to place manually. Scroll to change depth. Use **Shift + movement keys** to reposition or **Q/E** to rotate. |
-| Zoom | Hold **Z** or the **right mouse button** |
-| Delete an atom | Aim at an unstaged atom and press **X** |
-| Show or hide help | **Y** |
-| Free or recapture the cursor | **Esc** releases the cursor and cancels a grab. Click the lab view to recapture it. |
 
 ## Set up the Unity project
 
@@ -120,4 +112,4 @@ Now merging branches that touch the same scene falls back to Unity's structural 
 - If Unity reports a version mismatch, open the project with **6000.3.9f1**.
 - If binary assets are missing, run `git lfs install` and `git lfs pull` from the checkout.
 - If **Web** is missing in Build Profiles, add **Web Build Support** to this Editor version in Unity Hub.
-- For a Web player that loads but ignores the mouse, click the lab view to capture the pointer.
+- If the Web player ignores keyboard input, click inside the game to give it focus.

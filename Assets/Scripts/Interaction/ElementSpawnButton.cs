@@ -46,13 +46,13 @@ namespace MolecularLab.Interaction
             SpawnAt(pos);
         }
 
-        internal Atom SpawnAt(Vector3 pos)
+        internal Atom SpawnAt(Vector3 pos, bool playFeedback = true)
         {
             if (!isActiveAndEnabled || element == null || atomPrefab == null)
                 return null;
 
             // Play element chosen teleport sound immediately before heavy instantiation cost to eliminate latency
-            if (AudioManager.Instance != null)
+            if (playFeedback && AudioManager.Instance != null)
             {
                 AudioManager.Instance.PlayElementChosen(pos);
                 AudioManager.Instance.PlayPlaceDown(pos);
@@ -62,11 +62,14 @@ namespace MolecularLab.Interaction
             go.name  = $"Atom_{element.Symbol}";
 
             var atom = go.GetComponent<Atom>();
-            if (atom != null)
+            if (atom == null)
             {
-                atom.SetElement(element);
-                LevelManager.Instance?.OnAtomSpawned(atom);
+                Destroy(go);
+                return null;
             }
+
+            atom.SetElement(element);
+            LevelManager.Instance?.OnAtomSpawned(atom);
 
             // НЕ додаваме никаков импулс — атомот останува точно каде spawn-ираме
             // Rigidbody е веќе конфигуриран во Atom.Awake (useGravity=false, висок drag)

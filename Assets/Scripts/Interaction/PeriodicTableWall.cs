@@ -42,6 +42,8 @@ namespace MolecularLab.Interaction
         private Material _runtimeMaterial;
         private float _currentGridWidth;
 
+        public IReadOnlyList<ElementSO> Elements => elements;
+
         private void Start()
         {
             _mpb = new MaterialPropertyBlock();

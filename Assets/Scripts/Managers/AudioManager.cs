@@ -7,6 +7,7 @@ namespace MolecularLab.Managers
     public class AudioManager : MonoBehaviour
     {
         public static AudioManager Instance { get; private set; }
+        internal bool SuppressBondFeedback { get; set; }
 
         [Header("Audio Clips")]
         [SerializeField] public AudioClip ambientClip;
@@ -111,7 +112,7 @@ namespace MolecularLab.Managers
 
         private void OnBondFormed(Bond bond)
         {
-            if (bond == null || metalHitClips == null || metalHitClips.Length == 0) return;
+            if (SuppressBondFeedback || bond == null || metalHitClips == null || metalHitClips.Length == 0) return;
 
             // Pick a random metal hit sound
             int randIndex = Random.Range(0, metalHitClips.Length);

@@ -8,7 +8,7 @@ Open [MainMenu.unity](../../Assets/Scenes/MainMenu.unity) and choose **Enter Lab
 
 Arrow keys move the cream focus ring. Enter selects a tile. Tab and Shift+Tab move among the grid, Play and Back. Esc goes back to the menu. The gold tile shows the next new experiment, even while a student previews a completed one. Choosing a padlock makes it wiggle and explains what to finish. The Play button keeps the last playable choice.
 
-**Levels** returns from the guided bench, including after a successful reaction. From Explore lab, press **B** first. Leaving a level discards the current attempt and keeps earned checkmarks.
+**Levels** returns from the guided bench, including after a successful reaction. Leaving a level discards the current attempt and keeps earned checkmarks.
 
 ## Data and rendering
 

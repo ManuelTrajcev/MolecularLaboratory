@@ -449,8 +449,13 @@ namespace MolecularLab.Managers
 
         private bool IsStillNeededForCurrentLevel(CompoundSO compound)
         {
+            return RemainingStage1Count(compound) > 0;
+        }
+
+        internal int RemainingStage1Count(CompoundSO compound)
+        {
             if (_current == null || compound == null)
-                return false;
+                return 0;
 
             var stage1 = _current.Stage1;
             for (int i = 0; i < stage1.Count; i++)
@@ -460,13 +465,13 @@ namespace MolecularLab.Managers
                     continue;
 
                 _built.TryGetValue(target.compound, out int placed);
-                return placed < target.count;
+                return Mathf.Max(0, target.count - placed);
             }
 
-            return false;
+            return 0;
         }
 
-        private CompoundSO FindStage1Compound(CompoundSO compound)
+        internal CompoundSO FindStage1Compound(CompoundSO compound)
         {
             if (_current == null || compound == null)
                 return null;

@@ -153,9 +153,33 @@ namespace MolecularLab.Interaction
             yield return new WaitForSeconds(buildDelay);
             var target = _targetCompound;
             var atoms = new List<Atom>(_stagedAtoms);
+            var tag = AssembleMolecule(target, atoms);
+            _stagedAtoms.Clear();
+            _acceptedCounts.Clear();
+            _buildRoutine = null;
 
-            LayoutMolecule(target, atoms, GetOutputPosition());
-            BondMolecule(target, atoms);
+            if (tag != null)
+                MoleculeBuilt?.Invoke(target, tag);
+        }
+
+        internal MoleculeTag BuildPreparedMolecule(CompoundSO compound, List<Atom> atoms)
+        {
+            if (!isActiveAndEnabled || IsBuilding)
+                return null;
+
+            var tag = AssembleMolecule(compound, atoms);
+            if (tag == null || Molecule.BuildFrom(tag.Owner).Atoms.Count != atoms.Count)
+                return null;
+
+            ClearStagedAtoms();
+            MoleculeBuilt?.Invoke(compound, tag);
+            return tag;
+        }
+
+        private MoleculeTag AssembleMolecule(CompoundSO compound, List<Atom> atoms)
+        {
+            LayoutMolecule(compound, atoms, GetOutputPosition());
+            BondMolecule(compound, atoms);
 
             for (int i = 0; i < atoms.Count; i++)
             {
@@ -166,13 +190,7 @@ namespace MolecularLab.Interaction
             }
 
             ForceIdentify(atoms);
-            var tag = ResolveTag(atoms, target);
-            _stagedAtoms.Clear();
-            _acceptedCounts.Clear();
-            _buildRoutine = null;
-
-            if (tag != null)
-                MoleculeBuilt?.Invoke(target, tag);
+            return ResolveTag(atoms, compound);
         }
 
         private bool HasAllRequiredAtoms()

@@ -4,6 +4,21 @@ namespace MolecularLab.UI
     {
         public const string WelcomeText = "Welcome to the Molecular Laboratory";
 
+        public const string ChamberText =
+            "1. Check the recipe above the Small Molecule Chamber.\n"
+            + "2. Open the table for each sample. Then click Make.\n"
+            + "3. Drag the new molecule to the Reaction Chamber.\n\n"
+            + BenchKeys;
+
+        public const string BenchText =
+            "1. Open the Periodic Table and choose an element.\n"
+            + "2. Pick a form if asked. The whole sample appears.\n"
+            + "3. Drag the sample to the Reaction Chamber.\n\n"
+            + BenchKeys;
+
+        private const string BenchKeys =
+            "<color=#86FFDA>Tab</color> to select   ·   <color=#86FFDA>Enter</color> to place   ·   <color=#86FFDA>Esc</color> to cancel";
+
         public const string GameplayText =
             "<b>Build a reaction</b>\n\n"
             + "1. Read the equation on the table to your right.\n"

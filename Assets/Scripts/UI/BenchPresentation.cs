@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using MolecularLab.Chemistry;
-using MolecularLab.Interaction;
 using TMPro;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -12,6 +11,8 @@ namespace MolecularLab.UI
     internal sealed class BenchPresentation
     {
         private const int ModelLayer = 30;
+        private const float BatchExtraX = 885f;
+        private const float BatchY = 456f;
         private readonly Camera _camera;
         private readonly Material _backdrop;
         private readonly CompletionCelebration _celebration;
@@ -20,12 +21,19 @@ namespace MolecularLab.UI
         private readonly TMP_FontAsset _font;
         private readonly Transform _root;
         private readonly List<Transform> _staged = new();
+        private readonly List<(ElementSample Sample, Transform Model)> _parts = new();
         private readonly List<(Transform Model, Vector3 Center)> _results = new();
         private Transform _productGroup;
         private Transform _small;
+        private Transform _batchExtra;
         private Transform _held;
+        private Transform _buildingModel;
+        private Transform _joining;
+        private float _buildingScale;
         private float _reveal;
         private float _builtAt;
+        private float _discardExtraAt;
+        private bool _centering;
         private float _productsShownAt;
         private bool _reduceMotion;
 
@@ -74,14 +82,12 @@ namespace MolecularLab.UI
             _celebration.gameObject.SetActive(false);
         }
 
-        public void SetActive(bool active) => _root.gameObject.SetActive(active);
         public void Dispose() => Object.Destroy(_backdrop);
 
         public void Reset()
         {
             Release();
-            Remove(_small);
-            _small = null;
+            ClearSmall();
             Remove(_productGroup);
             _productGroup = null;
             _results.Clear();
@@ -91,11 +97,12 @@ namespace MolecularLab.UI
             _reveal = 0;
         }
 
-        public void Hold(IReadOnlyList<ElementSO> atoms, bool molecule)
+        public void Hold(IReadOnlyList<ElementSO> atoms, SampleShape shape)
         {
             Release();
-            if (molecule && _small) _small.gameObject.SetActive(false);
-            _held = Model(atoms, molecule, molecule ? 350 : 196, 195, 0, 0);
+            FinishJoin();
+            if (_small) _small.gameObject.SetActive(false);
+            _held = Model(atoms, true, 350, 195, 0, 0, shape: shape);
         }
 
         public void Release()
@@ -105,15 +112,124 @@ namespace MolecularLab.UI
             if (_small) _small.gameObject.SetActive(true);
         }
 
-        public void ShowSmall(BenchChemistry bench)
+        public void ShowSmall(IReadOnlyList<ElementSO> atoms, SampleShape shape)
         {
+            StartSmallBuild(atoms.Count > 0);
+            if (atoms.Count == 0) return;
+            bool single = atoms.Count == 1;
+            _small = Model(atoms, true, single ? 170 : 425, single ? 170 : 212, 780, single ? 476 : 444, shape: shape);
+            AnimateSmallBuild();
+        }
+
+        internal void ShowBatch(IReadOnlyList<ElementSO> atoms, bool discardExtra)
+        {
+            StartSmallBuild(atoms.Count > 0);
+            if (atoms.Count == 0) return;
+            _small = Model(atoms, true, 188, 140, 675, BatchY);
+            _batchExtra = Model(atoms, true, 188, 140, BatchExtraX, BatchY, name: "Second prepared molecule");
+            AnimateSmallBuild();
+            _batchExtra.localScale = _small.localScale;
+            _discardExtraAt = discardExtra ? _builtAt + .95f : float.PositiveInfinity;
+        }
+
+        private void StartSmallBuild(bool hasAtoms)
+        {
+            // Keep the separate inputs visible as they move together above the pad.
+            Transform inputs = _parts.Count > 0 && hasAtoms ? _small : null;
+            if (inputs) _small = null;
+            ClearSmall();
+            _joining = inputs;
+        }
+
+        private void AnimateSmallBuild()
+        {
+            if (_held) _small.gameObject.SetActive(false);
+            AnimateBuild(_small, 1f);
+            if (_joining) _small.localScale = Vector3.zero;
+        }
+
+        internal void ShowParts(IReadOnlyList<ElementSample> parts)
+        {
+            if (parts.Count == 0)
+            {
+                ClearSmall();
+                return;
+            }
+
+            if (_parts.Count == 0)
+            {
+                ClearSmall();
+                _small = new GameObject("Small Molecule Chamber inputs") { layer = ModelLayer }.transform;
+                _small.SetParent(_root, false);
+                _small.localPosition = World(780, 467);
+                if (_held) _small.gameObject.SetActive(false);
+            }
+
+            int matching = 0;
+            while (matching < _parts.Count && matching < parts.Count)
+            {
+                ElementSample previous = _parts[matching].Sample;
+                ElementSample current = parts[matching];
+                if (previous.Element != current.Element || previous.Count != current.Count || previous.Shape != current.Shape)
+                    break;
+                matching++;
+            }
+
+            if (matching == _parts.Count && matching == parts.Count) return;
+            _buildingModel = null;
+            for (int i = matching; i < _parts.Count; i++) Remove(_parts[i].Model);
+            _parts.RemoveRange(matching, _parts.Count - matching);
+
+            const float slotWidth = 145f;
+            float scale = Mathf.Min(1f, 435f / (parts.Count * slotWidth));
+            for (int i = matching; i < parts.Count; i++)
+            {
+                ElementSample part = parts[i];
+                var atoms = new ElementSO[part.Count];
+                for (int j = 0; j < atoms.Length; j++) atoms[j] = part.Element;
+                float width = part.Count == 1 ? 90f : 127f;
+                Transform model = Model(atoms, true, width, 110f, 780, 467, _small, part.Formula, part.Shape);
+                _parts.Add((part, model));
+            }
+
+            for (int i = 0; i < _parts.Count; i++)
+            {
+                Transform model = _parts[i].Model;
+                float offset = (i - (_parts.Count - 1) * 0.5f) * slotWidth * scale;
+                model.localPosition = Vector3.right * offset;
+                model.localScale = Vector3.one * scale;
+            }
+
+            if (matching < parts.Count) AnimateBuild(_parts[parts.Count - 1].Model, scale);
+        }
+
+        private void FinishJoin()
+        {
+            if (!_joining) return;
+            Remove(_joining);
+            _joining = null;
+            if (_small) _small.localScale = Vector3.one;
+            if (_batchExtra) _batchExtra.localScale = Vector3.one;
+        }
+
+        private void ClearSmall()
+        {
+            FinishJoin();
             Remove(_small);
             _small = null;
-            if (bench.Placed.Count == 0) return;
+            Remove(_batchExtra);
+            _batchExtra = null;
+            _centering = false;
+            _buildingModel = null;
+            _parts.Clear();
+        }
+
+        private void AnimateBuild(Transform model, float scale)
+        {
+            _buildingModel = model;
+            _buildingScale = scale;
             _builtAt = Time.unscaledTime;
-            bool single = bench.Placed.Count == 1;
-            _small = Model(bench.Placed, bench.Ready, single ? 170 : 425, single ? 170 : 212,
-                single && !bench.Ready ? 666 : 780, single ? 476 : 444);
+            model.localScale = Vector3.one * (scale * .79f);
         }
 
         public void Stage(IReadOnlyList<ElementSO> atoms, int total)
@@ -156,8 +272,8 @@ namespace MolecularLab.UI
             {
                 var (formula, atoms) = products[i];
                 var (x, y, width, height) = ProductPlacement(i, products.Count, carbonDioxidePair, rust, glucose);
-                Transform model = Model(atoms, formula != "Fe2O3", width, height, x, y, _productGroup,
-                    $"Product {i + 1}: {formula}");
+                Transform model = Model(atoms, true, width, height, x, y, _productGroup,
+                    $"Product {i + 1}: {formula}", completedProduct: true);
                 if (reduceMotion) model.GetComponent<BenchModel>().enabled = false;
                 else model.localScale = Vector3.one * 0.001f;
                 _results.Add((model, model.localPosition));
@@ -200,10 +316,39 @@ namespace MolecularLab.UI
         {
             _camera.orthographicSize = Mathf.Max(470.5f, 836f / _camera.aspect);
             _backdrop.SetFloat("_Target", target);
-            if (_small)
+            if (_buildingModel)
             {
                 float t = Mathf.Clamp01((Time.unscaledTime - _builtAt) / .32f);
-                _small.localScale = Vector3.one * (1 - .21f * Mathf.Cos(t * 5) * (1-t));
+                float pop = _buildingModel == _small
+                    ? 1 - .21f * Mathf.Cos(t * 5) * (1 - t)
+                    : Mathf.SmoothStep(.79f, 1f, t);
+                if (_joining)
+                {
+                    _joining.localScale = Vector3.one * (1 - Mathf.SmoothStep(0, 1, t * 1.7f));
+                    pop *= Mathf.SmoothStep(0, 1, (t - .35f) * 2);
+                    if (t >= .85f) FinishJoin();
+                }
+                _buildingModel.localScale = Vector3.one * (_buildingScale * pop);
+                if (_batchExtra) _batchExtra.localScale = _buildingModel.localScale;
+                if (t == 1f) _buildingModel = null;
+            }
+            if (_batchExtra && Time.unscaledTime >= _discardExtraAt)
+            {
+                float t = Mathf.Clamp01((Time.unscaledTime - _discardExtraAt) / .28f);
+                _batchExtra.localScale = Vector3.one * Mathf.SmoothStep(1f, 0f, t);
+                _batchExtra.localPosition = World(BatchExtraX + 30 * t, BatchY - 22 * t);
+                if (t == 1f)
+                {
+                    Remove(_batchExtra);
+                    _batchExtra = null;
+                    _centering = true;
+                }
+            }
+            if (_centering)
+            {
+                float t = Mathf.SmoothStep(0, 1, (Time.unscaledTime - _discardExtraAt - .28f) / .3f);
+                _small.localPosition = World(Mathf.Lerp(675, 780, t), BatchY);
+                if (t >= 1f) _centering = false;
             }
             if (_held) _held.localPosition = World(pointer.x, pointer.y, -370);
             if (completed && _reduceMotion) _reveal = 1;
@@ -228,13 +373,14 @@ namespace MolecularLab.UI
         private static Vector3 World(float x, float y, float z = 0) => new(x - 836, 470.5f - y, z);
 
         private Transform Model(IReadOnlyList<ElementSO> atoms, bool bonded, float width, float height, float x, float y,
-            Transform productGroup = null, string name = "Bench molecule")
+            Transform parent = null, string name = "Bench molecule", SampleShape shape = SampleShape.Default,
+            bool completedProduct = false)
         {
             var go = new GameObject(name) { layer = ModelLayer };
-            go.transform.SetParent(productGroup ? productGroup : _root, false);
+            go.transform.SetParent(parent ? parent : _root, false);
             go.transform.localPosition = World(x, y);
             go.AddComponent<BenchModel>().Initialize(atoms, bonded, width, height, _atlas, _shader, _font,
-                completedProduct: productGroup != null);
+                completedProduct: completedProduct, shape: shape);
             return go.transform;
         }
 

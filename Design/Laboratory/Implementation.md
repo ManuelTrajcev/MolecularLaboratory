@@ -2,13 +2,13 @@
 
 [First reaction video](FirstReaction.mp4) · [Assembly view](UnityBench.png) · [Completion screen](../LevelCompletion/Implementation.md) · [Original concepts](Concept.md)
 
-From **Enter Lab**, [choose a level](../LevelSelection/Implementation.md) and press **Play** to open [the guided bench](../../Assets/Scenes/Laboratory%20-%20new%20models.unity). Use **Levels** to return to the selector. The main menu’s illustrated guide teaches the bench shortcuts. Press **Y** and choose **Explore lab** to use the first-person room. Press **B** to come back. Switching modes starts the current level over.
+From **Enter Lab**, [choose a level](../LevelSelection/Implementation.md) and press **Play** to open [the guided bench](../../Assets/Scenes/Laboratory%20-%20new%20models.unity). Use **Levels** to return to the selector. The main menu’s illustrated guide teaches the bench shortcuts. Press **Y** to read the [bench instructions](Help.png), then **Esc** to close them and continue the same experiment.
 
 ## How it works
 
-- [LaboratoryBench](../../Assets/Scripts/UI/LaboratoryBench.cs) manages picking, dragging, click-to-place, keyboard focus, cancellation and mode changes. A free pointer works throughout the bench. Reset changes to Cancel during a pick.
-- [BenchChemistry](../../Assets/Scripts/Interaction/BenchChemistry.cs) uses the existing element spawners, Small Molecule Chamber, Reaction Chamber and LevelManager. The guided drop zones replace physical proximity tests at the bench. The room keeps its original camera and collision checks.
-- [BenchHud](../../Assets/Scripts/UI/BenchHud.cs) draws the objective, equation, shortcut tiles and instructions from the active recipe. The element shortcuts show only the current recipe's elements. The full Periodic Table remains in Explore. The underline moves with the required ingredient. Counters increase when a piece reaches the Reaction Chamber.
+- [LaboratoryBench](../../Assets/Scripts/UI/LaboratoryBench.cs) manages picking, dragging, click-to-place, keyboard focus and cancellation. A free pointer works throughout the bench. Reset changes to Cancel during a pick.
+- [BenchChemistry](../../Assets/Scripts/Interaction/BenchChemistry.cs) uses the existing element spawners, Small Molecule Chamber, Reaction Chamber and LevelManager. The guided drop zones replace physical proximity tests at the bench. The room camera and first-person input stay disabled.
+- [BenchHud](../../Assets/Scripts/UI/BenchHud.cs) draws the objective, equation, shortcut tiles and instructions from the active recipe. The [Periodic Table](../PeriodicTable/Implementation.md) opens on the bench and displays every element. The underline moves with the required ingredient. Counters increase when a piece reaches the Reaction Chamber.
 - [BenchPresentation](../../Assets/Scripts/UI/BenchPresentation.cs) draws the workbench and product view using a dedicated orthographic camera on layer 30. The reference area is 1672 × 941. The [art folder](../../Assets/Art/Laboratory) contains two background images, the control atlas and the illustrated guide. Atoms and bonds use live 3D meshes. The aiming brackets, moving arrow, projector lighting and product reveal are independent of the artwork.
 - [BenchGeometry](../../Assets/Scripts/UI/BenchGeometry.cs) uses simplified teaching models. The iron oxide result shows formula units. The glucose model uses an open chain. The simulation now has a matching connected glucose product. Level 8 advances to level 9 and level 10 uses the glucose recipe.
 

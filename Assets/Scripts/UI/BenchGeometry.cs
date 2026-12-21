@@ -30,7 +30,7 @@ namespace MolecularLab.UI
         internal readonly bool IsCarbonDioxide;
 
         internal BenchGeometry(IReadOnlyList<ElementSO> elements, bool bonded, float maxWidth, float maxHeight,
-            bool completedProduct)
+            bool completedProduct, SampleShape shape = SampleShape.Default)
         {
             foreach (ElementSO element in elements)
             {
@@ -41,15 +41,32 @@ namespace MolecularLab.UI
             if (Atoms.Count == 0)
                 return;
 
-            if (bonded && Atoms.Count > 1)
+            if (shape != SampleShape.Default)
+                SampleLayout.Position(shape, Atoms, Bonds);
+            else if (bonded && Atoms.Count > 1)
             {
                 // Sort by atomic number so products look the same regardless of input order.
                 Atoms.Sort((a, b) => a.Element.AtomicNumber.CompareTo(b.Element.AtomicNumber));
                 IsCarbonDioxide = Matches("C", "O", "O");
                 if (Atoms.Count == 2)
                     PositionPair();
-                else if (Matches("H", "H", "O") || Matches("O", "O", "S"))
-                    PositionBent();
+                else if (Matches("H", "H", "O"))
+                    PositionBent(104.5f, 1);
+                else if (Matches("O", "O", "S"))
+                    PositionBent(119.5f, 2);
+                else if (Matches("O", "O", "O"))
+                    PositionBent(116.8f, 1); // Equal connectors reflect ozone's equivalent bonds.
+                else if (Matches("S", "S", "S", "S", "S", "S", "S", "S") ||
+                         Matches("Se", "Se", "Se", "Se", "Se", "Se", "Se", "Se"))
+                {
+                    for (int i = 0; i < 8; i++)
+                    {
+                        float angle = i * Mathf.PI / 4;
+                        float depth = i % 2 == 0 ? .52f : -.52f;
+                        Atoms[i].Position = new Vector3(3.2f * Mathf.Cos(angle), 3.2f * Mathf.Sin(angle), depth);
+                        Bonds.Add((i, (i + 1) % 8, 1));
+                    }
+                }
                 else if (IsCarbonDioxide)
                 {
                     Vector3 direction = completedProduct
@@ -65,6 +82,8 @@ namespace MolecularLab.UI
                     PositionTetrahedron();
                 else if (Matches("H", "H", "C", "O", "O", "O"))
                     PositionCarbonicAcid();
+                else if (Matches("O", "O", "O", "Fe", "Fe"))
+                    PositionIronOxide();
                 else if (Atoms.Count == 24 && Atoms[0].Element.Symbol == "H" && Atoms[11].Element.Symbol == "H"
                     && Atoms[12].Element.Symbol == "C" && Atoms[17].Element.Symbol == "C"
                     && Atoms[18].Element.Symbol == "O" && Atoms[23].Element.Symbol == "O")
@@ -98,18 +117,17 @@ namespace MolecularLab.UI
         {
             bool hydrogenChloride = Matches("H", "Cl");
             Vector3 direction = hydrogenChloride ? new Vector3(1f, 0.23f, 0f) : new Vector3(1f, 0.14f, 0f);
-            int order = Matches("O", "O") ? 2 : 1;
+            int order = Matches("O", "O") || Matches("S", "S") ? 2 : 1;
+            if (Matches("N", "N") || Matches("C", "O"))
+                order = 3;
             PositionAround(0, 1, direction, hydrogenChloride ? 1.22f : 1.3f, order);
         }
 
-        private void PositionBent()
+        private void PositionBent(float bondAngle, int order)
         {
-            bool water = Atoms[2].Element.AtomicNumber == 8;
-            float halfAngle = water ? 52.25f : 59.75f;
-            float angle = halfAngle * Mathf.Deg2Rad;
+            float angle = bondAngle * 0.5f * Mathf.Deg2Rad;
             float horizontal = Mathf.Sin(angle);
             float vertical = -Mathf.Cos(angle);
-            int order = water ? 1 : 2;
             PositionAround(2, 0, new Vector3(-horizontal, vertical, 0f), 1.33f, order);
             PositionAround(2, 1, new Vector3(horizontal, vertical, 0f), 1.33f, order);
         }
@@ -164,6 +182,25 @@ namespace MolecularLab.UI
             }
 
             PositionAround(firstCarbon + 5, hydrogen, new Vector3(1f, -0.22f, 0f), 1.25f);
+        }
+
+        private void PositionIronOxide()
+        {
+            // Simplified hematite lattice fragment: two iron ions share a triangular face of oxygen ions.
+            const int leftIron = 3;
+            const int rightIron = 4;
+            Atoms[leftIron].Position = new Vector3(-2.7f, 0f, 0f);
+            Atoms[rightIron].Position = new Vector3(2.7f, 0f, 0f);
+            // Compress depth so the front connector stays clear of both Fe labels during rotation.
+            Atoms[0].Position = new Vector3(0f, 2.3f, .5f);
+            Atoms[1].Position = new Vector3(0f, 0f, -1f);
+            Atoms[2].Position = new Vector3(0f, -2.3f, .5f);
+
+            for (int oxygen = 0; oxygen < leftIron; oxygen++)
+            {
+                Bonds.Add((leftIron, oxygen, 1));
+                Bonds.Add((rightIron, oxygen, 1));
+            }
         }
 
         private void PositionGrid(float aspect)

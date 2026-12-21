@@ -13,7 +13,12 @@ namespace MolecularLab.UI
     [DisallowMultipleComponent]
     public sealed class LaboratoryBench : MonoBehaviour
     {
+        private const float FocusedButtonScale = 1.035f;
+
         [SerializeField] private Texture2D workbench;
+        [SerializeField] private Texture2D tableFrame;
+        [SerializeField] private Texture2D elementInfo;
+        [SerializeField] private CompoundSO[] elementalForms;
         [SerializeField] private Texture2D resultBench;
         [SerializeField] private Texture2D controls;
         [SerializeField] private Texture2D menuButtons;
@@ -30,26 +35,28 @@ namespace MolecularLab.UI
         private readonly List<Button> _navigation = new();
         private LevelManager _levels;
         private BenchChemistry _bench;
+        private ChamberAssembly _chamber;
         private BenchHud _hud;
         private CompletionPanel _completion;
-        private bool _fromRoom;
         private BenchPresentation _view;
-        private Camera _roomCamera;
-        private ElementSO _heldAtom;
+        private PeriodicTablePanel _table;
+        private BenchGuidance _guidance;
+        private bool _paused;
         private bool _movingGroup;
+        private ElementSample _sample;
+        private SampleShape CurrentShape => _bench.Preview ? _sample.Shape : SampleShape.Default;
         private bool _keyboardFocus;
-        private bool _clickPick;
         private readonly Dictionary<Button, MenuButtonFeedback> _feedback = new();
         private Vector2 _down;
         private Vector2 _preview;
         private int _total;
         private float _hintUntil;
+        private float _makePulseStart = -1;
         private string _hint;
         private string _pickCue;
         private string _moveCue;
         private bool _dirty;
         private (int placed, bool ready, bool busy, bool finished) _last;
-        private bool Holding => _movingGroup || _heldAtom != null;
 
         private void Awake()
         {
@@ -59,31 +66,47 @@ namespace MolecularLab.UI
 
         private void Start()
         {
-            _roomCamera = room.GetComponent<Camera>();
             room.enabled = false;
-            _roomCamera.enabled = false;
+            room.GetComponent<Camera>().enabled = false;
             Cursor.lockState = CursorLockMode.None;
             Cursor.visible = true;
             _bench = gameObject.AddComponent<BenchChemistry>();
             _view = new BenchPresentation(transform, workbench, resultBench, backgroundShader, atomAtlas, atomShader, font);
-            _hud = new BenchHud(transform, controls, font);
+            _hud = new BenchHud(transform, controls, font, progressSprite);
             _completion = new CompletionPanel(_hud, celebrationArt, menuButtons, celebrationMaterial, progressSprite);
             _completion.Next.onClick.AddListener(() => LeaveResult(false));
             _completion.Replay.onClick.AddListener(() => LeaveResult(true));
             _completion.Levels.onClick.AddListener(OpenLevelSelection);
             _levels.ExperimentCompleted += ShowResult;
-            WirePiece(_hud.Transfer, null);
+            var elements = FindFirstObjectByType<PeriodicTableWall>().Elements;
+            _chamber = new ChamberAssembly(_bench, elements, elementalForms);
+            _table = new PeriodicTablePanel(_hud, _bench, _chamber, elements,
+                tableFrame, elementInfo, progressSprite, Prepare, ReadyFormula);
+            _guidance = new BenchGuidance(_hud, _table, _bench);
+            _hud.Table.onClick.AddListener(() =>
+            {
+                if (_bench.Busy || _bench.Completed || SceneFadeManager.IsTransitioning) return;
+                Cancel();
+                _hintUntil = 0;
+                _table.Open();
+            });
+            _hud.Make.onClick.AddListener(Combine);
+            _hud.Undo.onClick.AddListener(() =>
+            {
+                _chamber.Undo();
+                _hintUntil = 0;
+                _dirty = true;
+            });
+            WireTransfer(_hud.Transfer);
             _hud.Drop.onClick.AddListener(Commit);
             _hud.Help.onClick.AddListener(ToggleHelp);
             _hud.Close.onClick.AddListener(ToggleHelp);
             _hud.Levels.onClick.AddListener(OpenLevelSelection);
             _hud.Reset.onClick.AddListener(() =>
             {
-                if (Holding) Cancel();
+                if (_movingGroup) Cancel();
                 else _bench.Restart();
             });
-            _hud.Explore.onClick.AddListener(() => SwitchMode(false));
-            _hud.Back.onClick.AddListener(() => SwitchMode(true));
             _levels.LevelChanged += BeginLevel;
             if (_levels.CurrentLevel) BeginLevel();
         }
@@ -100,22 +123,27 @@ namespace MolecularLab.UI
 
         private void BeginLevel()
         {
-            if (!_levels.BenchActive || !_levels.CurrentLevel) return;
+            if (!_levels.CurrentLevel) return;
             Cancel();
+            _guidance.Reset();
             _view.Reset();
+            _chamber.Reset();
             _hud.ShowHelp(false, _levels.CurrentLevel);
             _hintUntil = 0;
             _total = 0;
             foreach (var item in _levels.CurrentLevel.Stage1) _total += item.count;
             _navigation.Clear();
             _feedback.Clear();
-            _hud.SetLevel(_levels.CurrentLevel, WirePiece);
+            _table.Close();
+            _hud.SetLevel(_levels.CurrentLevel);
+            _navigation.Add(_hud.Table);
+            _navigation.Add(_hud.Make);
+            _navigation.Add(_hud.Undo);
             _navigation.Add(_hud.Transfer);
             _navigation.Add(_hud.Levels);
             _navigation.Add(_hud.Help);
             _navigation.Add(_hud.Reset);
             _navigation.Add(_hud.Close);
-            _navigation.Add(_hud.Explore);
             AttachFeedback();
             _dirty = true;
         }
@@ -132,8 +160,7 @@ namespace MolecularLab.UI
         private void ShowResult(bool firstSuccess)
         {
             Cancel();
-            _fromRoom = !_levels.BenchActive;
-            if (_fromRoom) SetBenchActive(true);
+            _guidance.Reset();
             _view.ShowProducts(_levels.CurrentLevel, reduceCompletionMotion);
             _completion.Show(_levels, firstSuccess, reduceCompletionMotion);
             _navigation.Clear();
@@ -154,29 +181,9 @@ namespace MolecularLab.UI
                 return;
             }
             _completion.Hide();
-            SetBenchActive(!_fromRoom);
+            EventSystem.current?.SetSelectedGameObject(null);
             if (replay) _bench.Restart();
             else _bench.Next();
-        }
-
-        private void SwitchMode(bool bench)
-        {
-            Cancel();
-            _hud.ShowHelp(false, _levels.CurrentLevel);
-            SetBenchActive(bench);
-            _bench.Restart();
-        }
-
-        private void SetBenchActive(bool bench)
-        {
-            _hud.EnableBench(bench);
-            _view.Reset();
-            _view.SetActive(bench);
-            room.enabled = !bench;
-            _roomCamera.enabled = !bench;
-            _levels.BenchActive = bench;
-            _bench.enabled = bench;
-            EventSystem.current?.SetSelectedGameObject(null);
         }
 
         private void ToggleHelp()
@@ -195,7 +202,7 @@ namespace MolecularLab.UI
         }
 
         private Button Primary() => _completion.Visible ? _completion.Next :
-            _bench.Ready ? _hud.Transfer : _hud.Tile(_bench.Needed);
+            _bench.Ready ? _hud.Transfer : _chamber.Complete ? _hud.Make : _hud.Table;
 
         private static void Select(Button button)
         {
@@ -203,76 +210,116 @@ namespace MolecularLab.UI
                 EventSystem.current.SetSelectedGameObject(button.gameObject);
         }
 
-        private void WirePiece(BenchPiece button, ElementSO element)
+        private string ReadyFormula() =>
+            BenchRecipe.Formula(_bench.Preview ? _sample.Formula : _bench.PreparedCompound.Formula);
+
+        private void Prepare(ElementSample sample)
         {
-            if (element) _navigation.Add(button);
+            if (_bench.Ready) return;
+            _sample = sample;
+            if (_chamber.TryAdd(sample))
+                _guidance.Reset();
+            else if (!sample.Ingredient || _bench.Remaining(sample.Ingredient) == 0)
+                _bench.PreviewForm(sample.Element, sample.Count);
+            else if (_bench.TryPrepare(sample.Ingredient))
+                _guidance.Reset();
+            else
+            {
+                _hint = "Couldn’t prepare that ingredient. Try again.";
+                _hintUntil = Time.unscaledTime + 2;
+            }
+            _dirty = true;
+        }
+
+        private void Combine()
+        {
+            if (!_chamber.Complete || _bench.Ready || _bench.Busy || _table.Visible || _hud.Modal) return;
+            UpdateMakeScale(false);
+            if (_bench.TryPrepare(_chamber.Target, _chamber.Yield(_chamber.Target)))
+            {
+                _guidance.Reset();
+                _hintUntil = 0;
+                _chamber.Reset();
+            }
+            else
+            {
+                _hint = "Couldn’t join these samples. Try again.";
+                _hintUntil = Time.unscaledTime + 2;
+            }
+            _dirty = true;
+        }
+
+        private void WireTransfer(BenchPiece button)
+        {
             button.Press = position =>
             {
                 _down = _hud.Point(position);
-                BeginPick(element);
+                BeginPick();
             };
             button.Release = position =>
             {
-                if (!Holding) return;
+                if (!_movingGroup) return;
                 Vector2 point = _hud.Point(position);
                 if (Valid(point)) Commit();
                 else if (Vector2.Distance(point, _down) > 12) Cancel();
-                else _clickPick = true;
             };
             button.onClick.AddListener(() =>
             {
-                if (BeginPick(element)) Commit();
+                if (BeginPick()) Commit();
             });
         }
 
-        private bool BeginPick(ElementSO element)
+        private bool BeginPick()
         {
             Cancel();
             if (SceneFadeManager.IsTransitioning || !_levels.BenchActive || _hud.Modal || _bench.Completed || _bench.Busy)
                 return false;
             _hintUntil = 0;
-            _preview = element ? new Vector2(530,400) : new Vector2(780,444);
-            if (!element)
-            {
-                if (!_bench.Ready) return false;
-                _movingGroup = true;
-                _view.Hold(_bench.Placed, true);
-            }
-            else
-            {
-                if (_bench.Ready || element != _bench.Needed)
-                {
-                    _hint = _bench.Ready ? _moveCue : _bench.Placed.Count == 0
-                        ? $"Try {_bench.Needed?.Symbol} first." : $"Try {_bench.Needed?.Symbol} next.";
-                    _hintUntil = Time.unscaledTime + 1.6f;
-                    return false;
-                }
-                _heldAtom = element;
-                _view.Hold(new[] { element }, false);
-            }
+            if (!_bench.Ready || _table.Visible) return false;
+            _preview = _bench.DoubleBatch && !_bench.DiscardExtra ? new Vector2(675, 456) : new Vector2(780, 444);
+            _movingGroup = true;
+            _view.Hold(_bench.Placed, CurrentShape);
             return true;
         }
 
-        private bool Valid(Vector2 p) => BenchHud.Zone(_movingGroup).Contains(p);
+        private static bool Valid(Vector2 p) => BenchHud.ReactionZone.Contains(p);
 
         private static bool Cancelling => Keyboard.current?.escapeKey.wasPressedThisFrame == true ||
             Mouse.current?.rightButton.wasPressedThisFrame == true;
 
         private void Commit()
         {
-            if (!Holding) return;
+            if (!_movingGroup) return;
             if (Cancelling || (!Application.isFocused && !Application.isBatchMode))
             {
                 Cancel();
                 return;
             }
-            var element = _heldAtom;
-            bool transfer = _movingGroup;
-            var atoms = transfer ? new List<ElementSO>(_bench.Placed) : null;
+            var atoms = new List<ElementSO>(_bench.Placed);
             Cancel();
-            bool accepted = transfer ? _bench.TryStage() : _bench.TryPlace(element);
-            if (accepted && transfer) _view.Stage(atoms, _total);
-            if (!accepted)
+            if (_bench.Preview)
+            {
+                _bench.DiscardPreview();
+                ElementSample replacement = null;
+                foreach (var part in _chamber.Choices)
+                {
+                    if (_chamber.Needed(part) <= 0) continue;
+                    replacement ??= part;
+                    if (part.Element != _sample.Element) continue;
+                    replacement = part;
+                    break;
+                }
+                _hint = replacement == null ? "Check your sample against the recipe."
+                    : $"{_sample.Label} doesn't match. Try {replacement.Name} ({replacement.Label}).";
+                _hintUntil = Time.unscaledTime + 3;
+            }
+            else if (_bench.TryStage())
+            {
+                _guidance.Reset();
+                _view.Stage(atoms, _total);
+                _chamber.Reset();
+            }
+            else
             {
                 _hint = "Try that drop again.";
                 _hintUntil = Time.unscaledTime + 1.3f;
@@ -282,8 +329,6 @@ namespace MolecularLab.UI
 
         private void Cancel()
         {
-            _clickPick = false;
-            _heldAtom = null;
             _movingGroup = false;
             _view?.Release();
             if (_hud != null) _hud.Drop.gameObject.SetActive(false);
@@ -292,29 +337,38 @@ namespace MolecularLab.UI
         private void OnApplicationFocus(bool focused)
         {
             if (!focused) Cancel();
+            _guidance?.Suspend();
         }
 
         private void OnApplicationPause(bool paused)
         {
+            _paused = paused;
             if (paused) Cancel();
+            _guidance?.Suspend();
         }
 
         private void Refresh()
         {
             _last = (_bench.Placed.Count, _bench.Ready, _bench.Busy, _bench.Completed);
             _dirty = false;
-            _hud.Refresh(_bench);
-            _view.ShowSmall(_bench);
-            if (_bench.Needed)
+            _hud.Refresh(_bench, _chamber);
+            if (_chamber.Target) _view.ShowParts(_chamber.Parts);
+            else if (_bench.DoubleBatch) _view.ShowBatch(_bench.Placed, _bench.DiscardExtra);
+            else _view.ShowSmall(_bench.Placed, CurrentShape);
+            _pickCue = "Open the Periodic Table";
+            foreach (var part in _chamber.Choices)
             {
-                var next = _bench.Needed;
-                _pickCue = _bench.Placed.Count == 0
-                    ? $"Pick {next.Symbol} for {next.ElementName.ToLowerInvariant()}"
-                    : $"Pick {next.Symbol} to keep building {BenchRecipe.Formula(_bench.Target.Formula)}";
+                if (_chamber.Needed(part) <= 0) continue;
+                _pickCue = $"Open the Periodic Table for {part.Label}";
+                break;
             }
+            if (_chamber.Ambiguous)
+                _pickCue = $"Add C for {BenchRecipe.Formula("CO2")} or {BenchRecipe.Formula("H2")} for water";
+            if (_chamber.Complete)
+                _pickCue = "Click Make to join the samples";
             if (_bench.Ready)
-                _moveCue = $"Move {BenchRecipe.Formula(_bench.Target.Formula)} to the Reaction Chamber";
-            if (!_hud.Modal) Select(Primary());
+                _moveCue = $"Move {ReadyFormula()} to the Reaction Chamber";
+            if (!_hud.Modal && !_table.Visible) Select(Primary());
         }
 
         private void LateUpdate()
@@ -324,6 +378,7 @@ namespace MolecularLab.UI
             bool input = !SceneFadeManager.IsTransitioning && Application.isFocused && keyboard != null;
             if (_completion.Visible)
             {
+                UpdateMakeScale(false);
                 _view.Tick(Vector2.zero, 0, true);
                 _completion.Tick();
                 if (input)
@@ -333,16 +388,19 @@ namespace MolecularLab.UI
                 }
                 return;
             }
-            if (!_levels.BenchActive)
-            {
-                if (input && keyboard.bKey.wasPressedThisFrame) SwitchMode(true);
-                return;
-            }
             if (!_levels.CurrentLevel) return;
             if (_dirty || _last != (_bench.Placed.Count, _bench.Ready, _bench.Busy, _bench.Completed))
                 Refresh();
 
             var mouse = Mouse.current;
+            if (_table.Visible)
+            {
+                UpdateMakeScale(false);
+                _view.Tick(Vector2.zero, 0, false);
+                _table.Tick(input ? keyboard : null, input && Cancelling);
+                _guidance.Tick(_movingGroup, _paused);
+                return;
+            }
             Vector2 p = mouse != null ? _hud.Point(mouse.position.ReadValue()) : new Vector2(836,470);
             if (input)
             {
@@ -354,17 +412,34 @@ namespace MolecularLab.UI
                     Cancel();
                 Navigate(keyboard, mouse);
             }
-            int target = Holding && Valid(p) ? (_movingGroup ? 2 : 1) : 0;
-            // Preview a valid drop in the open space above the pad, clear of earlier atoms.
-            Vector2 destination = target switch
-            {
-                1 => new Vector2(876, 339),
-                2 => new Vector2(1380, 342),
-                _ => new Vector2(Mathf.Clamp(p.x, 525, 1470), Mathf.Clamp(p.y, 313, 650))
-            };
+            UpdateMakeScale(!_hud.Modal && !_bench.Busy && _chamber.Complete && _hud.Make.isActiveAndEnabled);
+            int target = _movingGroup && Valid(p) ? 2 : 0;
+            Vector2 destination = target == 2 ? new Vector2(1380, 342)
+                : new Vector2(Mathf.Clamp(p.x, 525, 1470), Mathf.Clamp(p.y, 313, 650));
             _preview = Vector2.Lerp(_preview, destination, 1 - Mathf.Exp(-21 * Time.unscaledDeltaTime));
             _view.Tick(_preview, target, false);
+            _guidance.Tick(_movingGroup, _paused);
             Guide(_preview, target != 0);
+        }
+
+        private void UpdateMakeScale(bool ready)
+        {
+            float scale = 1;
+            if (ready)
+            {
+                float now = Time.unscaledTime;
+                if (_makePulseStart < 0) _makePulseStart = now;
+                float phase = (now - _makePulseStart) * (2 * Mathf.PI / 1.5f);
+                scale += 0.0175f * (1 - Mathf.Cos(phase));
+                var events = EventSystem.current;
+                if (_keyboardFocus && events && events.currentSelectedGameObject == _hud.Make.gameObject)
+                    scale *= FocusedButtonScale;
+            }
+            else _makePulseStart = -1;
+
+            var button = _hud.Make.transform;
+            Vector3 localScale = Vector3.one * scale;
+            if (button.localScale != localScale) button.localScale = localScale;
         }
 
         private void Guide(Vector2 pointer, bool canDrop)
@@ -372,41 +447,15 @@ namespace MolecularLab.UI
             bool error = Time.unscaledTime < _hintUntil;
             string cue = _pickCue;
             Vector2 aim = Vector2.zero;
-            if (_bench.Completed || _bench.Busy) cue = _levels.Stage1Complete ? "Making the products..." : "Joining the atoms...";
+            if (_bench.Completed || _bench.Busy) cue = _levels.Stage1Complete ? "Making the products..." : "Preparing your ingredient...";
+            else if (_chamber.Complete) aim = Vector2.zero;
             else if (_movingGroup || _bench.Ready)
             {
-                aim = new Vector2(1383, 457);
+                if (!canDrop) aim = new Vector2(1383, 457);
                 cue = _moveCue;
-                if (_movingGroup && canDrop)
-                {
-                    aim = Vector2.zero;
-                    cue = Remaining() == 1
-                        ? (_clickPick ? "Click to start the reaction" : "Release to start the reaction")
-                        : (_clickPick ? "Click to add this ingredient" : "Release to add this ingredient");
-                }
             }
-            else if (_heldAtom)
-            {
-                aim = new Vector2(859,491);
-                cue = "Move to the Small Molecule Chamber";
-                if (canDrop)
-                    cue = _bench.Placed.Count > 0
-                        ? (_clickPick ? "Click to join the atoms" : "Release to join the atoms")
-                        : (_clickPick ? "Click to place the atom" : "Release to place the atom");
-            }
-            else if (_hud.Tile(_bench.Needed) is Button button)
-            {
-                var pos = ((RectTransform)button.transform).anchoredPosition;
-                aim = new Vector2(pos.x, -pos.y + 118);
-            }
-            _hud.Guide(error ? _hint : cue, aim, pointer, Holding, _movingGroup, error);
-        }
-
-        private int Remaining()
-        {
-            int remaining = _total;
-            foreach (var entry in _levels.Built) remaining -= entry.Value;
-            return remaining;
+            else aim = new Vector2(263, 735);
+            _hud.Guide(error ? _hint : cue, aim, pointer, _movingGroup, error);
         }
 
         private void Navigate(Keyboard keyboard, Mouse mouse)
@@ -441,7 +490,8 @@ namespace MolecularLab.UI
             {
                 bool focused = _keyboardFocus && events.currentSelectedGameObject == button.gameObject;
                 _feedback[button].ShowFocus(focused);
-                Vector3 scale = Vector3.one * (focused ? 1.035f : 1);
+                if (button == _hud.Make) continue;
+                Vector3 scale = Vector3.one * (focused ? FocusedButtonScale : 1);
                 if (button.transform.localScale != scale) button.transform.localScale = scale;
             }
         }
