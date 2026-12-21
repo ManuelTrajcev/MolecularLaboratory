@@ -406,23 +406,12 @@ namespace MolecularLab.Chemistry
 
         private static Mesh GetOrCreateCylinderMesh()
         {
-            if (_cylinderMesh != null)
-                return _cylinderMesh;
-
-            var tmp = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-
-            _cylinderMesh =
-                tmp.GetComponent<MeshFilter>().sharedMesh;
-
-            Destroy(tmp);
+            // Creating a cylinder primitive also adds a CapsuleCollider, which Web builds can strip.
+            if (_cylinderMesh == null)
+                _cylinderMesh = Resources.GetBuiltinResource<Mesh>("New-Cylinder.fbx");
 
             return _cylinderMesh;
         }
-
-
-
-
-
 
         public Dictionary<string, int> GetCompositionDictionary()
         {

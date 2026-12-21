@@ -117,3 +117,7 @@
 # Quest / Android build artifacts (also gitignored — LFS as a safety net)
 *.apk       filter=lfs diff=lfs merge=lfs -text
 *.aab       filter=lfs diff=lfs merge=lfs -text
+
+# Serve the root Web snapshot directly from GitHub Pages.
+/TemplateData/*.png binary -filter
+/Build/*.unityweb   binary

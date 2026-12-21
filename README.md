@@ -53,13 +53,15 @@ In Unity Hub, add the checkout directory and open it. Allow Unity to finish impo
 
 ## Play or rebuild the Web player
 
-The checked-in Web player consists of `index.html`, `Build/`, and `TemplateData/` at the repository root. Serve the checkout over HTTP to play this snapshot locally. For example, run the following command from the checkout and open [the local player](http://localhost:8000/) in a desktop browser.
+The checked-in Web player consists of `index.html`, `Build/`, and `TemplateData/` at the repository root. To publish with [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site), choose **Deploy from a branch**, select the branch containing the build and choose **/ (root)**. Keep `.nojekyll` at the root and the template images outside Git LFS.
+
+For local testing, run the following command from the checkout and open [the local player](http://localhost:8000/) in a desktop browser.
 
 ```bash
 python3 -m http.server 8000 --bind 127.0.0.1
 ```
 
-Changes to Unity scripts or assets require a fresh Web build. In **File → Build Profiles**, switch to **Web** and use **Build And Run** in a separate output directory to test the new player. When refreshing the checked-in player, update the generated page, template assets, and Build files together.
+Changes to Unity scripts or assets require a fresh Web build. Switch to **Web** in **File → Build Profiles**. In **Player Settings → Publishing Settings**, set **Compression Format** to **Gzip** and enable **Decompression Fallback** so the Unity loader can unpack the `.unityweb` files on GitHub Pages. Use **Build And Run** in a separate output directory for testing. When refreshing the snapshot, replace the root `index.html`, `Build/`, and `TemplateData/` together.
 
 ## Music and sound effects
 
