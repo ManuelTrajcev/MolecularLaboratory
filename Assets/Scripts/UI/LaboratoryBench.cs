@@ -418,7 +418,7 @@ namespace MolecularLab.UI
         {
             _last = (_bench.Placed.Count, _bench.Ready, _bench.Busy, _bench.Completed);
             _dirty = false;
-            _hud.Refresh(_bench, _chamber);
+            _hud.Refresh(_bench, _chamber, CurrentShape);
             if (_chamber.Target) _view.ShowParts(_chamber.Parts);
             else if (_bench.DoubleBatch) _view.ShowBatch(_bench.Placed, _bench.DiscardExtra);
             else _view.ShowSmall(_bench.Placed, CurrentShape);

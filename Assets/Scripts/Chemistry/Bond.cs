@@ -30,6 +30,7 @@ namespace MolecularLab.Chemistry
         public Atom A => a;
         public Atom B => b;
         public int Order => order;
+        internal bool IsPreparedCarbonMonoxide { get; private set; }
 
         // ─── Фабрички методи ──────────────────────────────────────────────────
 
@@ -39,12 +40,19 @@ namespace MolecularLab.Chemistry
         /// </summary>
         public static Bond CreateFromTemplate(Bond template, Atom a, Atom b, int order = 1, Transform parent = null)
         {
+            return CreateFromTemplate(template, a, b, order, parent, false);
+        }
+
+        internal static Bond CreateFromTemplate(Bond template, Atom a, Atom b, int order, Transform parent,
+            bool preparedCarbonMonoxide)
+        {
             if (template == null || a == null || b == null || a == b) return null;
-            if (!a.CanBond(order) || !b.CanBond(order)) return null;
+            if (!CanCreate(a, b, order, preparedCarbonMonoxide)) return null;
 
             var bond = Instantiate(template, parent);
             bond.gameObject.SetActive(true);
             bond.gameObject.name = $"Bond_{a.Element?.Symbol}-{b.Element?.Symbol}";
+            bond.IsPreparedCarbonMonoxide = preparedCarbonMonoxide;
             bond.Initialize(a, b, order);
             return bond;
         }
@@ -58,8 +66,14 @@ namespace MolecularLab.Chemistry
                                             Material material = null,
                                             Mesh cylinderMesh = null)
         {
+            return CreateProcedural(a, b, order, parent, material, cylinderMesh, false);
+        }
+
+        internal static Bond CreateProcedural(Atom a, Atom b, int order, Transform parent, Material material,
+            Mesh cylinderMesh, bool preparedCarbonMonoxide)
+        {
             if (a == null || b == null || a == b) return null;
-            if (!a.CanBond(order) || !b.CanBond(order)) return null;
+            if (!CanCreate(a, b, order, preparedCarbonMonoxide)) return null;
 
             var go = new GameObject($"Bond_{a.Element?.Symbol}-{b.Element?.Symbol}");
             go.transform.SetParent(parent);
@@ -72,8 +86,20 @@ namespace MolecularLab.Chemistry
             if (material != null) mr.sharedMaterial = material;
 
             var bond = go.AddComponent<Bond>();
+            bond.IsPreparedCarbonMonoxide = preparedCarbonMonoxide;
             bond.Initialize(a, b, order);
             return bond;
+        }
+
+        private static bool CanCreate(Atom a, Atom b, int order, bool preparedCarbonMonoxide)
+        {
+            if (!preparedCarbonMonoxide)
+                return a.CanBond(order) && b.CanBond(order);
+
+            // The guided CO molecule is a closed pair. Its formal charges are
+            // specific to this bond, while ordinary atom bonding uses neutral valences.
+            return order == 3 && a.Element?.Symbol == "C" && b.Element?.Symbol == "O"
+                && a.Bonds.Count == 0 && b.Bonds.Count == 0;
         }
 
         // ─── Стара статичка Create (одржана за компатибилност) ────────────────
@@ -169,6 +195,7 @@ namespace MolecularLab.Chemistry
                 return false;
 
             order = newOrder;
+            IsPreparedCarbonMonoxide = false;
             EnsureVisualCount();
             SnapToEquilibriumDistance();
             UpdateTransform();

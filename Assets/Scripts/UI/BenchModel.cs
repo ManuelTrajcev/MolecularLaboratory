@@ -10,6 +10,8 @@ namespace MolecularLab.UI
     {
         private static readonly Vector4 HydrogenRegion = new Vector4(0.251f, 0.507f, 0.218f, 0.436f);
         private static readonly Vector4 ChlorineRegion = new Vector4(0.745f, 0.507f, 0.219f, 0.439f);
+        internal static readonly Color LatticeGuideColor = new Color32(119, 232, 214, 255);
+        internal const float PartialBondRadiusScale = .10f;
         private static readonly int SphereAtlasId = Shader.PropertyToID("_SphereAtlas");
         private static readonly int AtlasRegionId = Shader.PropertyToID("_AtlasRegion");
         private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
@@ -21,9 +23,11 @@ namespace MolecularLab.UI
             new List<(Transform, BenchGeometry.Atom)>();
         private Transform _pivot;
         private Material _bondMaterial;
+        private Material _guideMaterial;
         private Mesh _sphereMesh;
         private Mesh _bondMesh;
         private float _createdAt;
+        private bool _crystal;
 
         public static Color ColorFor(ElementSO element)
         {
@@ -61,6 +65,7 @@ namespace MolecularLab.UI
             }
 
             _createdAt = Time.unscaledTime;
+            _crystal = shape.IsCrystal();
             _pivot = CreateChild("Model Pivot", transform);
             _sphereMesh = MenuMolecule.CreateRoundMesh("Bench Atom Sphere", 24, false);
 
@@ -103,29 +108,47 @@ namespace MolecularLab.UI
                 }
             }
 
-            if (layout.Bonds.Count == 0)
+            if (layout.Bonds.Count == 0 && layout.Guides.Count == 0)
                 return;
 
-            _bondMesh = MenuMolecule.CreateRoundMesh("Bench Bond Cylinder", 1, true);
-            _bondMaterial = new Material(shader) { name = "Bench Silver Bond" };
-            _bondMaterial.SetFloat(IsBondId, 1f);
-            var contact = new MaterialPropertyBlock();
-            foreach (var (first, second, order) in layout.Bonds)
+            _bondMesh = MenuMolecule.CreateRoundMesh("Bench Connector Cylinder", 1, true);
+            if (layout.Bonds.Count > 0)
             {
-                bool showBondOrder = !projector || carbonDioxidePreview || (completedProduct && order == 2);
-                if (!showBondOrder || order == 1)
+                _bondMaterial = new Material(shader) { name = "Bench Silver Bond" };
+                _bondMaterial.SetFloat(IsBondId, 1f);
+                var contact = new MaterialPropertyBlock();
+
+                foreach (var (first, second, order) in layout.Bonds)
                 {
-                    CreateBond(layout.Atoms[first], layout.Atoms[second], contact);
-                    continue;
+                    float radius = order switch { 1 => 0.29f, 2 => 0.14f, _ => 0.11f };
+                    float spacing = order == 2 ? 0.42f : 0.32f;
+                    for (int i = 0; i < order; i++)
+                    {
+                        float offset = (i - (order - 1) * 0.5f) * spacing;
+                        CreateConnector(layout.Atoms[first], layout.Atoms[second], _bondMaterial, radius, offset, contact);
+                    }
                 }
 
-                float radius = order == 2 ? 0.14f : 0.11f;
-                float spacing = order == 2 ? 0.42f : 0.32f;
-                for (int i = 0; i < order; i++)
+                if (layout.IsOzone)
                 {
-                    float offset = (i - (order - 1) * 0.5f) * spacing;
-                    CreateBond(layout.Atoms[first], layout.Atoms[second], contact, radius, offset);
+                    contact.SetVector(BondContactId, new Vector4(-1f, -.5f, .5f, 1f));
+                    foreach (var (first, second, _) in layout.Bonds)
+                    {
+                        float radius = Mathf.Min(layout.Atoms[first].Radius, layout.Atoms[second].Radius)
+                            * PartialBondRadiusScale;
+                        var (innerStart, innerEnd, outerStart, outerEnd) = OzoneDashes(layout, first, second);
+                        CreatePartialBondDash(innerStart, innerEnd, radius, contact);
+                        CreatePartialBondDash(outerStart, outerEnd, radius, contact);
+                    }
                 }
+            }
+
+            if (layout.Guides.Count > 0)
+            {
+                _guideMaterial = new Material(shader) { name = "Bench Lattice Guide" };
+                _guideMaterial.SetColor(BaseColorId, LatticeGuideColor);
+                foreach (var (first, second) in layout.Guides)
+                    CreateConnector(layout.Atoms[first], layout.Atoms[second], _guideMaterial, .095f);
             }
         }
 
@@ -139,16 +162,36 @@ namespace MolecularLab.UI
             };
         }
 
+        internal static (Vector3 innerStart, Vector3 innerEnd, Vector3 outerStart, Vector3 outerEnd) OzoneDashes(
+            BenchGeometry layout, int first, int second)
+        {
+            var center = layout.Atoms[first];
+            var outer = layout.Atoms[second];
+            int opposite = layout.Bonds[0].second == second ? layout.Bonds[1].second : layout.Bonds[0].second;
+            Vector3 axis = (outer.Position - center.Position).normalized;
+            Vector3 across = Vector3.Cross(axis, Vector3.forward).normalized;
+            if (Vector3.Dot(across, layout.Atoms[opposite].Position - center.Position) < 0f)
+                across = -across;
+
+            // Offset both strokes toward the inside of the bond angle and clear the atom surfaces.
+            float offset = Mathf.Min(center.Radius, outer.Radius) * .52f;
+            Vector3 start = center.Position + across * offset + axis * Mathf.Sqrt(center.Radius * center.Radius - offset * offset);
+            Vector3 end = outer.Position + across * offset - axis * Mathf.Sqrt(outer.Radius * outer.Radius - offset * offset);
+            return (Vector3.Lerp(start, end, .10f), Vector3.Lerp(start, end, .42f),
+                Vector3.Lerp(start, end, .58f), Vector3.Lerp(start, end, .90f));
+        }
+
+        internal static Quaternion IdleRotation(float elapsed, bool crystal) => Quaternion.Euler(
+            (crystal ? 2f : 5f) * Mathf.Sin(elapsed * .81f),
+            (crystal ? 3f : 7f) * Mathf.Sin(elapsed * .63f),
+            1.4f * Mathf.Sin(elapsed * .92f));
+
         private void Update()
         {
             if (_pivot == null)
                 return;
 
-            float elapsed = Time.unscaledTime - _createdAt;
-            _pivot.localRotation = Quaternion.Euler(
-                5f * Mathf.Sin(elapsed * 0.81f),
-                7f * Mathf.Sin(elapsed * 0.63f),
-                1.4f * Mathf.Sin(elapsed * 0.92f));
+            _pivot.localRotation = IdleRotation(Time.unscaledTime - _createdAt, _crystal);
 
             if (_uprightLabels.Count == 0)
                 return;
@@ -170,6 +213,7 @@ namespace MolecularLab.UI
                 Destroy(material);
 
             Destroy(_bondMaterial);
+            Destroy(_guideMaterial);
             Destroy(_sphereMesh);
             Destroy(_bondMesh);
         }
@@ -194,8 +238,8 @@ namespace MolecularLab.UI
             return renderer;
         }
 
-        private void CreateBond(BenchGeometry.Atom first, BenchGeometry.Atom second, MaterialPropertyBlock contact,
-            float radiusScale = 0.29f, float offsetScale = 0f)
+        private void CreateConnector(BenchGeometry.Atom first, BenchGeometry.Atom second, Material surface,
+            float radiusScale, float offsetScale = 0f, MaterialPropertyBlock contact = null)
         {
             // Orient the cylinder consistently so its narrow highlight sits on the same side of each bond.
             if (Vector3.Cross(second.Position - first.Position, Vector3.forward).y > 0f)
@@ -203,23 +247,44 @@ namespace MolecularLab.UI
 
             Vector3 axis = second.Position - first.Position;
             float length = axis.magnitude;
+            if (length <= Mathf.Epsilon)
+                return;
+
             float atomRadius = Mathf.Min(first.Radius, second.Radius);
             float offset = atomRadius * offsetScale;
 
-            Transform cylinder = CreateChild("Silver Bond", _pivot);
+            Transform cylinder = CreateChild(contact == null ? "Lattice Guide" : "Silver Bond", _pivot);
             Vector3 along = axis / length;
-            Vector3 across = Vector3.Cross(along, Vector3.forward).normalized;
+            Vector3 across = Vector3.Cross(along, Vector3.forward);
+            if (across.sqrMagnitude < 0.000001f)
+                across = Vector3.Cross(along, Vector3.up);
+            across.Normalize();
             Quaternion rotation = Quaternion.LookRotation(Vector3.Cross(across, along), along);
             cylinder.SetLocalPositionAndRotation((first.Position + second.Position) * 0.5f + across * offset, rotation);
             float radius = atomRadius * radiusScale;
             cylinder.localScale = new Vector3(radius, length, radius);
 
-            var renderer = AddRenderer(cylinder, _bondMesh, _bondMaterial);
+            var renderer = AddRenderer(cylinder, _bondMesh, surface);
+            if (contact == null)
+                return;
+
             float start = Mathf.Sqrt(first.Radius * first.Radius - offset * offset) / length - 0.5f;
             float end = 0.5f - Mathf.Sqrt(second.Radius * second.Radius - offset * offset) / length;
             float fade = (end - start) * 0.32f;
             contact.SetVector(BondContactId, new Vector4(start - fade * 0.5f, start + fade, end - fade, end + fade * 0.5f));
             renderer.SetPropertyBlock(contact);
+        }
+
+        private void CreatePartialBondDash(Vector3 start, Vector3 end, float radius, MaterialPropertyBlock contact)
+        {
+            Transform dash = CreateChild("Partial Bond Dash", _pivot);
+            Vector3 axis = end - start;
+            Vector3 along = axis.normalized;
+            if (along.x < 0f)
+                along = -along;
+            dash.SetLocalPositionAndRotation((start + end) * .5f, Quaternion.LookRotation(Vector3.forward, along));
+            dash.localScale = new Vector3(radius, axis.magnitude, radius);
+            AddRenderer(dash, _bondMesh, _bondMaterial).SetPropertyBlock(contact);
         }
 
         private Transform CreateLabel(BenchGeometry.Atom atom, Color color, TMP_FontAsset font, bool preview)

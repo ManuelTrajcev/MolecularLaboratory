@@ -117,7 +117,9 @@ namespace MolecularLab.UI
             StartSmallBuild(atoms.Count > 0);
             if (atoms.Count == 0) return;
             bool single = atoms.Count == 1;
-            _small = Model(atoms, true, single ? 170 : 425, single ? 170 : 212, 780, single ? 476 : 444, shape: shape);
+            _small = shape.IsCrystal()
+                ? Model(atoms, true, 470, 245, 780, 427, shape: shape)
+                : Model(atoms, true, single ? 170 : 425, single ? 170 : 212, 780, single ? 476 : 444, shape: shape);
             AnimateSmallBuild();
         }
 
@@ -289,9 +291,9 @@ namespace MolecularLab.UI
 
             if (glucose >= 0)
             {
-                if (index == glucose) return (1175f, 208f, 580f, 178f);
+                if (index == glucose) return (1175f, 206f, 530f, 310f);
                 int oxygen = index < glucose ? index : index - 1;
-                return (980f + oxygen % 3 * 195f, 346f + oxygen / 3 * 91f, 150f, 72f);
+                return (900f + oxygen % 6 * 110f, 426f, 96f, 69f);
             }
 
             if (count == 1) return (1175f, 300f, 490f, 300f);

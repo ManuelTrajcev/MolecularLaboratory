@@ -362,6 +362,12 @@ namespace MolecularLab.Interaction
             string formula = NormalizeFormula(compound);
             var manager = BondManager.Instance;
 
+            if (formula == "CO" && atoms.Count == 2)
+            {
+                manager.TryCreatePreparedCarbonMonoxideBond(FirstAtom(atoms, "C"), FirstAtom(atoms, "O"));
+                return;
+            }
+
             if (formula == "CO2")
             {
                 var carbon = FirstAtom(atoms, "C");

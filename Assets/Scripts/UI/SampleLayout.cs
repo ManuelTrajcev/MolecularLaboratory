@@ -6,237 +6,232 @@ namespace MolecularLab.UI
     internal enum SampleShape
     {
         Default,
-        Metal,
+        SimpleCubic,
         BodyCentered,
+        FaceCentered,
+        Tetragonal,
         Hexagonal,
-        Liquid,
+        DoubleHexagonal,
+        Samarium,
+        Crystal,
         Diamond,
         Tetrahedron,
         Chain,
         Layer,
-        Network
+        Icosahedron
     }
 
+    // Finite samples of an extended solid, plus the P4 molecule. All coordinates are
+    // in crystal space. Rotate only the displayed positions, never the source sites.
     internal static class SampleLayout
     {
-        private static readonly Vector3[] _tetrahedralDirections =
-        {
-            new Vector3(1f, 1f, 1f).normalized,
-            new Vector3(1f, -1f, -1f).normalized,
-            new Vector3(-1f, 1f, -1f).normalized,
-            new Vector3(-1f, -1f, 1f).normalized
-        };
+        private static readonly Dictionary<(SampleShape, int), Vector3[]> _sites = new();
 
-        internal static int AtomCount(SampleShape shape) => shape switch
+        internal static int AtomCount(SampleShape shape, int number) => Sites(shape, number).Length;
+
+        internal static bool IsCrystal(this SampleShape shape) =>
+            shape is not (SampleShape.Default or SampleShape.Tetrahedron);
+
+        internal static bool ShowsBonds(this SampleShape shape) =>
+            shape is SampleShape.Diamond or SampleShape.Tetrahedron or SampleShape.Chain or SampleShape.Layer;
+
+        private static Vector3[] Sites(SampleShape shape, int number)
         {
-            SampleShape.Metal or SampleShape.Hexagonal => 13,
-            SampleShape.BodyCentered => 9,
-            SampleShape.Liquid => 11,
-            SampleShape.Diamond => 17,
-            SampleShape.Tetrahedron => 4,
-            SampleShape.Chain => 7,
-            SampleShape.Layer => 12,
-            SampleShape.Network => 10,
-            _ => 0
-        };
+            if (_sites.TryGetValue((shape, number), out var sites)) return sites;
+            return _sites[(shape, number)] = shape switch
+            {
+                SampleShape.SimpleCubic or SampleShape.BodyCentered or SampleShape.FaceCentered => Cell(shape),
+                SampleShape.Tetragonal => Cell(shape, number == 49 ? 494.61f / 325.23f : 323.8f / 392.5f),
+                SampleShape.Hexagonal => Hexagonal(),
+                SampleShape.DoubleHexagonal => Layers("ABAC"),
+                SampleShape.Samarium => Layers("ABABCBCAC"),
+                SampleShape.Crystal => CrystalSites.For(number),
+                SampleShape.Diamond => Diamond(),
+                SampleShape.Tetrahedron => Tetrahedron(),
+                SampleShape.Chain => Tellurium(),
+                SampleShape.Layer => FoldedLayer(),
+                SampleShape.Icosahedron => Boron(),
+                _ => throw new System.ArgumentOutOfRangeException(nameof(shape))
+            };
+        }
 
         internal static void Position(SampleShape shape, List<BenchGeometry.Atom> atoms,
-            List<(int first, int second, int order)> bonds)
+            List<(int first, int second, int order)> bonds, List<(int first, int second)> guides)
         {
-            switch (shape)
+            int number = atoms[0].Element.AtomicNumber;
+            var sites = Sites(shape, number);
+            // Spacings are idealized for legibility. Lower-symmetry metals have several
+            // unequal nearest contacts, measured relative to their shortest separation.
+            float cutoff = number switch
             {
-                case SampleShape.Metal:
-                case SampleShape.BodyCentered:
-                case SampleShape.Hexagonal:
-                    PositionMetal(atoms, shape);
-                    break;
-                case SampleShape.Liquid:
-                    PositionLiquid(atoms);
-                    break;
-                case SampleShape.Diamond:
-                    PositionDiamond(atoms, bonds);
-                    break;
-                case SampleShape.Tetrahedron:
-                    PositionTetrahedron(atoms, bonds);
-                    break;
-                case SampleShape.Chain:
-                    PositionChain(atoms, bonds);
-                    break;
-                case SampleShape.Layer:
-                    PositionLayer(atoms, bonds);
-                    break;
-                case SampleShape.Network:
-                    PositionNetwork(atoms, bonds);
-                    break;
-            }
-        }
-
-        private static void PositionMetal(List<BenchGeometry.Atom> atoms, SampleShape shape)
-        {
-            Quaternion view = Quaternion.Euler(22f, 17f, 8f);
-            if (shape == SampleShape.BodyCentered)
-            {
-                SetAtom(atoms[0], Vector3.zero, .866f);
-                for (int i = 0; i < 8; i++)
-                {
-                    var corner = new Vector3((i & 1) * 2 - 1, (i & 2) - 1, (i >> 2) * 2 - 1);
-                    SetAtom(atoms[i + 1], view * corner, .866f);
-                }
-                return;
-            }
-            if (shape == SampleShape.Hexagonal)
-            {
-                // Six in the middle layer, with matching triangles above and below.
-                SetAtom(atoms[0], Vector3.zero, .5f);
-                for (int i = 0; i < 6; i++)
-                {
-                    float angle = i * Mathf.PI / 3f;
-                    SetAtom(atoms[i + 1], view * new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle)), .5f);
-                    float upper = 2 * angle + Mathf.PI / 6;
-                    var site = new Vector3(Mathf.Cos(upper), 0, Mathf.Sin(upper)) / Mathf.Sqrt(3);
-                    site.y = i < 3 ? .8165f : -.8165f;
-                    SetAtom(atoms[i + 7], view * site, .5f);
-                }
-                return;
-            }
-
-            // One site and its twelve nearest neighbours in a face-centred cubic lattice.
-            SetAtom(atoms[0], Vector3.zero, .7071f);
-            int index = 1;
-            for (int first = -1; first <= 1; first += 2)
-            {
-                for (int second = -1; second <= 1; second += 2)
-                {
-                    SetAtom(atoms[index++], view * new Vector3(first, second, 0f), .7071f);
-                    SetAtom(atoms[index++], view * new Vector3(first, 0f, second), .7071f);
-                    SetAtom(atoms[index++], view * new Vector3(0f, first, second), .7071f);
-                }
-            }
-        }
-
-        private static void PositionLiquid(List<BenchGeometry.Atom> atoms)
-        {
-            // Unevenly packed sites within a flattened droplet.
-            Vector3[] positions =
-            {
-                new Vector3(-1.52f, -.27f, .21f),
-                new Vector3(-.91f, .46f, .22f),
-                new Vector3(.12f, .65f, .21f),
-                new Vector3(1.02f, .34f, .42f),
-                new Vector3(1.56f, -.30f, .16f),
-                new Vector3(-.57f, -.45f, .44f),
-                new Vector3(.43f, -.46f, .46f),
-                new Vector3(-.96f, .02f, -.53f),
-                new Vector3(-.09f, .23f, -.53f),
-                new Vector3(.92f, -.08f, -.45f),
-                new Vector3(-.11f, -.66f, -.35f)
+                25 => 1.25f, 31 => 1.14f, 50 => 1.06f, 92 => 1.22f, 93 => 1.18f, 94 => 1.32f,
+                _ => 1.01f
             };
-            for (int i = 0; i < positions.Length; i++)
-                SetAtom(atoms[i], positions[i], .51f);
-        }
-
-        private static void PositionDiamond(List<BenchGeometry.Atom> atoms,
-            List<(int first, int second, int order)> bonds)
-        {
-            // Alternate the tetrahedra on the two diamond sublattices.
-            Quaternion view = Quaternion.Euler(178f, 166f, 7f);
-            SetAtom(atoms[0], Vector3.zero, .25f);
-            int outer = 5;
-            for (int i = 0; i < _tetrahedralDirections.Length; i++)
-            {
-                int inner = i + 1;
-                SetAtom(atoms[inner], view * _tetrahedralDirections[i], .25f);
-                bonds.Add((0, inner, 1));
-
-                for (int j = 0; j < _tetrahedralDirections.Length; j++)
-                {
-                    if (i == j)
-                        continue;
-
-                    Vector3 position = _tetrahedralDirections[i] - _tetrahedralDirections[j];
-                    SetAtom(atoms[outer], view * position, .25f);
-                    bonds.Add((inner, outer, 1));
-                    outer++;
-                }
-            }
-        }
-
-        private static void PositionTetrahedron(List<BenchGeometry.Atom> atoms,
-            List<(int first, int second, int order)> bonds)
-        {
-            Quaternion view = Quaternion.Euler(12f, -9f, 8f);
-            for (int i = 0; i < _tetrahedralDirections.Length; i++)
-            {
-                SetAtom(atoms[i], view * _tetrahedralDirections[i], .31f);
+            float spacing = float.PositiveInfinity;
+            for (int i = 0; i < sites.Length; i++)
                 for (int j = 0; j < i; j++)
-                    bonds.Add((j, i, 1));
-            }
-        }
+                    spacing = Mathf.Min(spacing, Vector3.Distance(sites[i], sites[j]));
 
-        private static void PositionChain(List<BenchGeometry.Atom> atoms,
-            List<(int first, int second, int order)> bonds)
-        {
-            for (int i = 0; i < atoms.Count; i++)
-            {
-                float angle = i * 108f * Mathf.Deg2Rad;
-                var position = new Vector3(i * .59f, .40f * Mathf.Cos(angle), .40f * Mathf.Sin(angle));
-                SetAtom(atoms[i], position, .25f);
-                if (i > 0)
-                    bonds.Add((i - 1, i, 1));
-            }
-        }
+            // Choose the viewing direction and ball size together so the near and far
+            // sites remain distinct even as the bench gently rotates the sample.
+            var (rotation, relativeRadius) = View(shape, number);
+            float radius = spacing * relativeRadius;
 
-        private static void PositionLayer(List<BenchGeometry.Atom> atoms,
-            List<(int first, int second, int order)> bonds)
-        {
-            const int chainLength = 6;
-            Quaternion view = Quaternion.Euler(18f, -12f, -10f);
-            for (int row = 0; row < 2; row++)
+            for (int i = 0; i < sites.Length; i++)
             {
-                float side = row == 0 ? -1f : 1f;
-                for (int column = 0; column < chainLength; column++)
+                atoms[i].Position = rotation * sites[i];
+                atoms[i].Radius = radius;
+                for (int j = 0; j < i; j++)
                 {
-                    bool bridge = column % 2 == 0;
-                    int index = row * chainLength + column;
-                    float y = side * (bridge ? .41f : .83f);
-                    var position = new Vector3(column * .76f, y, bridge ? side * .24f : side * .62f);
-                    SetAtom(atoms[index], view * position, .235f);
-                    if (column > 0)
-                        bonds.Add((index - 1, index, 1));
-                    if (row == 1 && bridge)
-                        bonds.Add((column, index, 1));
+                    // Draw the cell outline as well as the center-to-corner guides.
+                    if (shape is SampleShape.BodyCentered or SampleShape.Tetragonal)
+                    {
+                        if (i == 8 || (i ^ j) is 1 or 2 or 4) guides.Add((j, i));
+                        continue;
+                    }
+                    if (Vector3.Distance(sites[i], sites[j]) > spacing * cutoff) continue;
+                    // Trace the two shells from the central manganese atom, omitting
+                    // the cross-links between shells that would obscure the center.
+                    if (number == 25 && j != 0) continue;
+                    if (shape.ShowsBonds()) bonds.Add((j, i, 1));
+                    else guides.Add((j, i));
                 }
             }
         }
 
-        private static void PositionNetwork(List<BenchGeometry.Atom> atoms,
-            List<(int first, int second, int order)> bonds)
+        private static (Quaternion, float) View(SampleShape shape, int number) => shape switch
         {
-            const int ringSize = 5;
-            Quaternion view = Quaternion.Euler(129.5f, 7f, 60.3f);
-            for (int ring = 0; ring < 2; ring++)
+            SampleShape.SimpleCubic => (Quaternion.Euler(25, 26, 0), .19f),
+            SampleShape.FaceCentered => (Quaternion.Euler(26, 69, 0), .16f),
+            SampleShape.BodyCentered => (Quaternion.Euler(20, 59, 0), .18f),
+            SampleShape.Tetragonal when number == 49 => (Quaternion.Euler(28, 59, 0), .19f),
+            SampleShape.Tetragonal => (Quaternion.Euler(56, 11, 0), .18f),
+            SampleShape.Hexagonal => (Quaternion.Euler(18, 0, 0), .15f),
+            SampleShape.DoubleHexagonal or SampleShape.Samarium => (Quaternion.Euler(7, 14, 72), .16f),
+            SampleShape.Diamond => (Quaternion.Euler(1, 20, 0), .16f),
+            SampleShape.Chain => (Quaternion.Euler(8, -12, 12), .24f),
+            SampleShape.Layer => (Quaternion.Euler(20, 0, 0), .24f),
+            SampleShape.Icosahedron => (Quaternion.Euler(0, 21, 0), .14f),
+            // Look along one vertex of P4 to expose all six edges of the pyramid.
+            SampleShape.Tetrahedron => (Quaternion.Euler(45, -35.264f, 0), .21f),
+            SampleShape.Crystal => number switch
             {
-                for (int i = 0; i < ringSize; i++)
+                25 => (Quaternion.Euler(-24, 51, 0), .12f),
+                31 => (Quaternion.Euler(-55, 17, 0), .16f),
+                50 => (Quaternion.Euler(34, 44, 0), .16f),
+                92 => (Quaternion.Euler(0, 64, 0), .16f),
+                93 => (Quaternion.Euler(34, 61, 0), .15f),
+                94 => (Quaternion.Euler(31, -55, 0), .15f),
+                _ => throw new System.ArgumentOutOfRangeException(nameof(number))
+            },
+            _ => throw new System.ArgumentOutOfRangeException(nameof(shape))
+        };
+
+        private static Vector3[] Cell(SampleShape shape, float height = 1f)
+        {
+            var sites = new List<Vector3>();
+            for (int i = 0; i < 8; i++)
+                sites.Add(new Vector3((i & 1) - .5f, (((i >> 1) & 1) - .5f) * height, (i >> 2) - .5f));
+            if (shape == SampleShape.FaceCentered)
+            {
+                foreach (var axis in new[] { Vector3.right, Vector3.up, Vector3.forward })
                 {
-                    float angle = (i * 72f + ring * 20f) * Mathf.Deg2Rad;
-                    float horizontal = (ring - .5f) * 1.3f;
-                    float depth = (ring - .5f) * 1.18f;
-                    var position = new Vector3(horizontal + Mathf.Cos(angle), Mathf.Sin(angle),
-                        depth + .24f * Mathf.Sin(2f * angle));
-                    int index = ring * ringSize + i;
-                    SetAtom(atoms[index], view * position, .23f);
-                    bonds.Add((index, ring * ringSize + (i + 1) % ringSize, 1));
+                    sites.Add(.5f * axis);
+                    sites.Add(-.5f * axis);
                 }
             }
-
-            bonds.Add((0, 9, 1));
-            bonds.Add((1, 7, 1));
+            else if (shape != SampleShape.SimpleCubic) sites.Add(Vector3.zero);
+            return sites.ToArray();
         }
 
-        private static void SetAtom(BenchGeometry.Atom atom, Vector3 position, float radius)
+        // A central atom, six neighbors in its plane, and three in each adjacent plane.
+        private static Vector3[] Hexagonal()
         {
-            atom.Position = position;
-            atom.Radius = radius;
+            var sites = new List<Vector3> { Vector3.zero };
+            for (int i = 0; i < 6; i++)
+            {
+                float angle = i * Mathf.PI / 3;
+                sites.Add(new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle)));
+                if (i % 2 != 0) continue;
+                float hole = angle + Mathf.PI / 6;
+                var offset = new Vector3(Mathf.Cos(hole), 0, Mathf.Sin(hole)) / Mathf.Sqrt(3);
+                sites.Add(offset + Vector3.up * Mathf.Sqrt(2f / 3));
+                sites.Add(offset - Vector3.up * Mathf.Sqrt(2f / 3));
+            }
+            return sites.ToArray();
+        }
+
+        // Each triangular layer lies in the hollows of the one below it.
+        private static Vector3[] Layers(string repeat)
+        {
+            var sites = new List<Vector3>();
+            for (int i = 0; i < repeat.Length; i++)
+            {
+                float angle = (repeat[i] - 'A') * 2 * Mathf.PI / 3;
+                var offset = new Vector3(Mathf.Cos(angle) / 3, i * Mathf.Sqrt(2f / 3), Mathf.Sin(angle) / 3);
+                sites.Add(offset);
+                sites.Add(offset + Vector3.right);
+                sites.Add(offset + new Vector3(.5f, 0f, Mathf.Sqrt(3) / 2));
+            }
+            return sites.ToArray();
+        }
+
+        private static Vector3[] Tetrahedron() => new Vector3[]
+        {
+            new(1, 1, 1), new(1, -1, -1), new(-1, 1, -1), new(-1, -1, 1)
+        };
+
+        private static Vector3[] Diamond()
+        {
+            var sites = new List<Vector3> { Vector3.zero };
+            var directions = Tetrahedron();
+            foreach (var first in directions)
+            {
+                sites.Add(first);
+                foreach (var second in directions)
+                    if (first != second) sites.Add(first - second);
+            }
+            return sites.ToArray();
+        }
+
+        private static Vector3[] Tellurium()
+        {
+            var sites = new Vector3[7];
+            for (int i = 0; i < sites.Length; i++)
+            {
+                float angle = i * 2 * Mathf.PI / 3;
+                sites[i] = new Vector3(.67f * i, .44f * Mathf.Cos(angle), .44f * Mathf.Sin(angle));
+            }
+            return sites;
+        }
+
+        // Two fused six-membered rings from a buckled honeycomb sheet.
+        private static Vector3[] FoldedLayer()
+        {
+            var sites = new List<Vector3>();
+            for (int i = 0; i < 6; i++)
+            {
+                float angle = (i + .5f) * Mathf.PI / 3;
+                var vertex = new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), i % 2 == 0 ? .22f : -.22f);
+                sites.Add(vertex);
+                if (i != 2 && i != 3) sites.Add(vertex + Vector3.right * Mathf.Sqrt(3));
+            }
+            return sites.ToArray();
+        }
+
+        // The icosahedral building block of crystalline boron has multicenter bonds.
+        private static Vector3[] Boron()
+        {
+            float phi = (1 + Mathf.Sqrt(5)) / 2;
+            var sites = new List<Vector3>();
+            foreach (int a in new[] { -1, 1 })
+                foreach (float b in new[] { -phi, phi })
+                {
+                    sites.Add(new Vector3(0, a, b));
+                    sites.Add(new Vector3(a, b, 0));
+                    sites.Add(new Vector3(b, 0, a));
+                }
+            return sites.ToArray();
         }
     }
 }

@@ -245,6 +245,15 @@ namespace MolecularLab.Chemistry
             return bond;
         }
 
+        internal Bond TryCreatePreparedCarbonMonoxideBond(Atom carbon, Atom oxygen)
+        {
+            var bond = SpawnBond(carbon, oxygen, 3, preparedCarbonMonoxide: true);
+            if (bond != null)
+                BondFormed?.Invoke(bond);
+
+            return bond;
+        }
+
         private Atom FindBestCandidate(Atom released)
         {
             Atom best = null;
@@ -329,16 +338,14 @@ namespace MolecularLab.Chemistry
             if (aSymbol == "N" && bSymbol == "N")
                 return 3;
 
-            // Carbon–Oxygen forms a multiple bond (double, the most the symmetric
-            // valence model allows since O has valence 2). This saturates oxygen so
-            // a lone C+O pair is recognized as CO, and gives O=C=O for CO2.
+            // Free carbon and oxygen atoms use the neutral oxygen valence.
             if ((aSymbol == "C" && bSymbol == "O") || (aSymbol == "O" && bSymbol == "C"))
                 return 2;
 
             return 1;
         }
 
-        private Bond SpawnBond(Atom a, Atom b, int order)
+        private Bond SpawnBond(Atom a, Atom b, int order, bool preparedCarbonMonoxide = false)
         {
             if (_bondTemplate != null)
             {
@@ -347,7 +354,8 @@ namespace MolecularLab.Chemistry
                     a,
                     b,
                     order,
-                    bondParent);
+                    bondParent,
+                    preparedCarbonMonoxide);
             }
 
             return Bond.CreateProcedural(
@@ -356,7 +364,8 @@ namespace MolecularLab.Chemistry
                 order,
                 bondParent,
                 GetOrCreateMaterial(),
-                GetOrCreateCylinderMesh());
+                GetOrCreateCylinderMesh(),
+                preparedCarbonMonoxide);
         }
 
         private Bond GetBondBetween(Atom x, Atom y)

@@ -1,3 +1,4 @@
+using System.Linq;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -32,24 +33,37 @@ namespace MolecularLab.UI
                 return;
 
             bool softenBack = _geometry.Atoms.Count > 8;
+            Color guideTint = BenchModel.LatticeGuideColor;
+            guideTint.a = color.a * .62f;
+            foreach (var (first, second) in _geometry.Guides)
+            {
+                var firstAtom = _geometry.Atoms[first];
+                var secondAtom = _geometry.Atoms[second];
+                float radius = Mathf.Min(firstAtom.Radius, secondAtom.Radius);
+                Color line = ConnectorTint(firstAtom, secondAtom, guideTint, softenBack);
+                DrawConnector(mesh, firstAtom.Position, secondAtom.Position, line, Mathf.Min(radius * .085f, 1.4f));
+            }
+
             foreach (var (first, second, order) in _geometry.Bonds)
             {
                 var firstAtom = _geometry.Atoms[first];
                 var secondAtom = _geometry.Atoms[second];
-                Vector2 a = firstAtom.Position;
-                Vector2 b = secondAtom.Position;
-                Vector2 normal = Vector2.Perpendicular(b - a).normalized;
-                Vector2 half = normal * (order == 1 ? Mathf.Clamp(firstAtom.Radius * .28f, 1f, 3.5f) : 1.8f);
-                Color line = color;
-                if (softenBack && firstAtom.Position.z + secondAtom.Position.z > 0)
-                    line.a *= .45f;
-                for (int i = 0; i < order; i++)
+                float radius = Mathf.Min(firstAtom.Radius, secondAtom.Radius);
+                float halfWidth = order == 1 ? Mathf.Min(radius * .23f, 3.5f) : Mathf.Min(radius * .085f, 1.8f);
+                float spacing = Mathf.Min(radius * .34f, 7f);
+                Color line = ConnectorTint(firstAtom, secondAtom, color, softenBack);
+                DrawConnector(mesh, firstAtom.Position, secondAtom.Position, line, halfWidth, order, spacing);
+                if (_geometry.IsOzone)
                 {
-                    Vector2 offset = normal * (i - (order - 1) * .5f) * 7;
-                    Stroke(mesh, a + offset, b + offset, half, line);
+                    var (innerStart, innerEnd, outerStart, outerEnd) = BenchModel.OzoneDashes(_geometry, first, second);
+                    float dashWidth = Mathf.Min(radius * BenchModel.PartialBondRadiusScale, 1.6f);
+                    DrawConnector(mesh, innerStart, innerEnd, line, dashWidth);
+                    DrawConnector(mesh, outerStart, outerEnd, line, dashWidth);
                 }
             }
-            foreach (var atom in _geometry.Atoms)
+
+            // The camera faces +Z, so draw the more distant discs first.
+            foreach (var atom in _geometry.Atoms.OrderByDescending(atom => atom.Position.z))
             {
                 Vector2 center = atom.Position;
                 Color tint = BenchModel.ColorFor(atom.Element);
@@ -57,6 +71,28 @@ namespace MolecularLab.UI
                     tint = Color.Lerp(tint, Color.white, .48f);
                 Disc(mesh, center, atom.Radius, color, color);
                 Disc(mesh, center, atom.Radius * .84f, Color.Lerp(tint, Color.white, .34f), tint);
+            }
+        }
+
+        private static Color ConnectorTint(BenchGeometry.Atom first, BenchGeometry.Atom second, Color tint, bool softenBack)
+        {
+            if (softenBack && first.Position.z + second.Position.z > 0f)
+                tint.a *= .45f;
+            return tint;
+        }
+
+        private static void DrawConnector(VertexHelper mesh, Vector2 a, Vector2 b, Color tint, float halfWidth,
+            int order = 1, float spacing = 0f)
+        {
+            Vector2 normal = Vector2.Perpendicular(b - a).normalized;
+            if (normal == Vector2.zero)
+                return;
+
+            Vector2 half = normal * halfWidth;
+            for (int i = 0; i < order; i++)
+            {
+                Vector2 offset = normal * ((i - (order - 1) * .5f) * spacing);
+                Stroke(mesh, a + offset, b + offset, half, tint);
             }
         }
 

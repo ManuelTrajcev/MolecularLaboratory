@@ -28,6 +28,7 @@ namespace MolecularLab.UI
         private readonly List<(RectTransform rect, CompoundSO compound, bool product)> _terms = new();
         private readonly CanvasGroup _controls;
         private readonly GameObject _progressPanel, _assemblyPanel;
+        private bool _showAssemblyHelp;
         private readonly TextMeshProUGUI _assemblyTitle, _parts, _makeLabel, _batchProduct;
         private readonly GameObject _batchArrow;
         private readonly RectTransform _origin;
@@ -144,7 +145,7 @@ namespace MolecularLab.UI
             EnableControls(!show);
             if (!show) return;
             _helpTitle.text = BenchRecipe.Title(level);
-            _helpText.text = _assemblyPanel.activeSelf ? LaboratoryInstructionContent.ChamberText
+            _helpText.text = _showAssemblyHelp ? LaboratoryInstructionContent.ChamberText
                 : LaboratoryInstructionContent.BenchText;
         }
 
@@ -210,18 +211,26 @@ namespace MolecularLab.UI
             underline.anchoredPosition = new Vector2(_equation.anchoredPosition.x + (start + end) * scale / 2, -46);
         }
 
-        private void ShowAssembly(ChamberAssembly assembly, BenchChemistry bench)
+        private void ShowAssembly(ChamberAssembly assembly, BenchChemistry bench, SampleShape shape)
         {
             var target = assembly.FirstTarget;
             bool show = target && !bench.Ready;
             bool equation = show && !assembly.Ambiguous;
-            _assemblyPanel.SetActive(show || bench.DoubleBatch);
+            _showAssemblyHelp = show || bench.DoubleBatch;
+            _assemblyPanel.SetActive(_showAssemblyHelp || shape.IsCrystal());
             Make.gameObject.SetActive(show && assembly.Complete);
             Undo.gameObject.SetActive(show && assembly.Parts.Count > 0);
             _batchArrow.SetActive(equation);
             _batchProduct.gameObject.SetActive(equation);
             _parts.rectTransform.anchoredPosition = new Vector2(equation ? -77 : 0, -19);
             _parts.rectTransform.sizeDelta = new Vector2(equation ? 196 : 393, 55);
+            if (shape.IsCrystal())
+            {
+                var element = bench.Placed[0];
+                _assemblyTitle.text = $"{element.ElementName} crystal ({element.Symbol})";
+                _parts.text = shape.ShowsBonds() ? "Lines show bonds" : "Lines trace the pattern";
+                return;
+            }
             if (bench.DoubleBatch)
             {
                 _assemblyTitle.text = "Made 2" + BenchRecipe.Formula(bench.PreparedCompound.Formula);
@@ -257,9 +266,9 @@ namespace MolecularLab.UI
             _makeLabel.text = "Make " + formula;
         }
 
-        internal void Refresh(BenchChemistry bench, ChamberAssembly assembly)
+        internal void Refresh(BenchChemistry bench, ChamberAssembly assembly, SampleShape shape)
         {
-            ShowAssembly(assembly, bench);
+            ShowAssembly(assembly, bench, shape);
             var level = bench.Levels.CurrentLevel;
             Transfer.gameObject.SetActive(bench.Ready);
             _line.gameObject.SetActive(false);

@@ -1005,55 +1005,47 @@ namespace MolecularLab.Interaction
 
         private static bool TryLayoutGlucose(List<Atom> atoms, Vector3 center)
         {
-            var carbons = AtomsBySymbol(atoms, "C");
-            var hydrogens = AtomsBySymbol(atoms, "H");
-            var oxygens = AtomsBySymbol(atoms, "O");
-            if (carbons.Count != 6 || hydrogens.Count != 12 || oxygens.Count != 6)
+            var glucoseAtoms = GetGlucoseAtoms(atoms);
+            if (glucoseAtoms == null)
                 return false;
 
-            // Open-chain D-glucose as a Fischer projection, with C1 at the top.
-            float spacing = ProductBondLength(carbons[0], carbons[1]);
-            for (int i = 0; i < carbons.Count; i++)
+            // Lay the ring in the chamber's horizontal plane with the viewer-facing side up.
+            float scale = ProductBondLength(glucoseAtoms[0], glucoseAtoms[1]) / 2.5f;
+            var rotation = Quaternion.AngleAxis(90f, Vector3.right);
+            for (int i = 0; i < glucoseAtoms.Length; i++)
             {
-                var carbonPosition = center + Vector3.forward * ((2.5f - i) * spacing);
-                var oxygenSide = i == 2 ? Vector3.left : Vector3.right;
-                var oxygenPosition = carbonPosition + oxygenSide * ProductBondLength(carbons[i], oxygens[i]);
-                PositionAtom(carbons[i], carbonPosition);
-                PositionAtom(oxygens[i], oxygenPosition);
-                PositionAtom(hydrogens[i], carbonPosition - oxygenSide * ProductBondLength(carbons[i], hydrogens[i]));
-
-                if (i > 0)
-                {
-                    var hydroxylHydrogen = hydrogens[i + 6];
-                    PositionAtom(hydroxylHydrogen, oxygenPosition + oxygenSide * ProductBondLength(oxygens[i], hydroxylHydrogen));
-                }
+                Vector3 offset = rotation * (GlucoseStructure.Positions[i] * scale);
+                PositionAtom(glucoseAtoms[i], center + offset);
             }
 
-            PositionAtom(hydrogens[6], carbons[5].transform.position + Vector3.back * ProductBondLength(carbons[5], hydrogens[6]));
             return true;
         }
 
         private static bool TryBondGlucose(List<Atom> atoms, BondManager manager)
         {
-            const string formula = "C6H12O6";
-            var carbons = AtomsBySymbol(atoms, "C");
-            var hydrogens = AtomsBySymbol(atoms, "H");
-            var oxygens = AtomsBySymbol(atoms, "O");
-            if (carbons.Count != 6 || hydrogens.Count != 12 || oxygens.Count != 6)
+            var glucoseAtoms = GetGlucoseAtoms(atoms);
+            if (glucoseAtoms == null)
                 return false;
 
-            CreateProductBond(manager, carbons[0], oxygens[0], 2, formula);
-            CreateProductBond(manager, carbons[0], hydrogens[0], 1, formula);
-            for (int i = 1; i < carbons.Count; i++)
-            {
-                CreateProductBond(manager, carbons[i - 1], carbons[i], 1, formula);
-                CreateProductBond(manager, carbons[i], oxygens[i], 1, formula);
-                CreateProductBond(manager, carbons[i], hydrogens[i], 1, formula);
-                CreateProductBond(manager, oxygens[i], hydrogens[i + 6], 1, formula);
-            }
+            foreach (var (first, second) in GlucoseStructure.Bonds)
+                CreateProductBond(manager, glucoseAtoms[first], glucoseAtoms[second], 1, "C6H12O6");
 
-            CreateProductBond(manager, carbons[5], hydrogens[6], 1, formula);
             return true;
+        }
+
+        private static Atom[] GetGlucoseAtoms(List<Atom> atoms)
+        {
+            var carbons = AtomsBySymbol(atoms, "C");
+            var oxygens = AtomsBySymbol(atoms, "O");
+            var hydrogens = AtomsBySymbol(atoms, "H");
+            if (carbons.Count != 6 || oxygens.Count != 6 || hydrogens.Count != 12)
+                return null;
+
+            var ordered = new Atom[GlucoseStructure.Positions.Length];
+            carbons.CopyTo(ordered);
+            oxygens.CopyTo(ordered, carbons.Count);
+            hydrogens.CopyTo(ordered, carbons.Count + oxygens.Count);
+            return ordered;
         }
 
         private static bool TryLayoutRadialProduct(List<Atom> atoms, Vector3 center, string centerSymbol, string outerSymbol, int outerCount, float arcScale)

@@ -37,7 +37,19 @@ namespace MolecularLab.Chemistry
             }
         }
 
-        public int RemainingValence => element != null ? element.Valence - UsedValence : 0;
+        public int RemainingValence
+        {
+            get
+            {
+                if (element == null)
+                    return 0;
+
+                if (_bonds.Count == 1 && _bonds[0].IsPreparedCarbonMonoxide)
+                    return 0;
+
+                return element.Valence - UsedValence;
+            }
+        }
 
         public bool CanBond(int order = 1) => element != null && RemainingValence >= order;
 

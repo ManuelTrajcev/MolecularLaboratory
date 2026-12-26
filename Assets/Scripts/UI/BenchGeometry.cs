@@ -27,7 +27,10 @@ namespace MolecularLab.UI
 
         internal readonly List<Atom> Atoms = new List<Atom>();
         internal readonly List<(int first, int second, int order)> Bonds = new List<(int, int, int)>();
+        // Cell outlines and packing guides are not covalent bonds.
+        internal readonly List<(int first, int second)> Guides = new();
         internal readonly bool IsCarbonDioxide;
+        internal readonly bool IsOzone;
 
         internal BenchGeometry(IReadOnlyList<ElementSO> elements, bool bonded, float maxWidth, float maxHeight,
             bool completedProduct, SampleShape shape = SampleShape.Default)
@@ -42,7 +45,7 @@ namespace MolecularLab.UI
                 return;
 
             if (shape != SampleShape.Default)
-                SampleLayout.Position(shape, Atoms, Bonds);
+                SampleLayout.Position(shape, Atoms, Bonds, Guides);
             else if (bonded && Atoms.Count > 1)
             {
                 // Sort by atomic number so products look the same regardless of input order.
@@ -55,15 +58,21 @@ namespace MolecularLab.UI
                 else if (Matches("O", "O", "S"))
                     PositionBent(119.5f, 2);
                 else if (Matches("O", "O", "O"))
-                    PositionBent(116.8f, 1); // Equal connectors reflect ozone's equivalent bonds.
+                {
+                    IsOzone = true;
+                    PositionBent(116.8f, 1);
+                }
                 else if (Matches("S", "S", "S", "S", "S", "S", "S", "S") ||
                          Matches("Se", "Se", "Se", "Se", "Se", "Se", "Se", "Se"))
                 {
                     for (int i = 0; i < 8; i++)
                     {
                         float angle = i * Mathf.PI / 4;
-                        float depth = i % 2 == 0 ? .52f : -.52f;
-                        Atoms[i].Position = new Vector3(3.2f * Mathf.Cos(angle), 3.2f * Mathf.Sin(angle), depth);
+                        // Tilt the crown so its alternating heights are visible from the bench.
+                        float depth = i % 2 == 0 ? .39f : -.39f;
+                        Atoms[i].Radius = .72f;
+                        Atoms[i].Position = Quaternion.Euler(31, 0, 0) *
+                            new Vector3(3.2f * Mathf.Cos(angle), 3.2f * Mathf.Sin(angle), depth);
                         Bonds.Add((i, (i + 1) % 8, 1));
                     }
                 }
@@ -134,10 +143,12 @@ namespace MolecularLab.UI
 
         private void PositionPyramid()
         {
-            Quaternion tilt = Quaternion.AngleAxis(-17f, Vector3.right);
-            PositionAround(3, 0, tilt * new Vector3(-0.84f, 0.48f, -0.26f), 1.32f);
-            PositionAround(3, 1, tilt * new Vector3(0.84f, 0.48f, -0.26f), 1.32f);
-            PositionAround(3, 2, tilt * new Vector3(0f, -0.97f, -0.26f), 1.32f);
+            // Three equally spaced hydrogens below N, with H–N–H angles of 106.7°.
+            float depth = Mathf.Sqrt((1 + 2 * Mathf.Cos(106.7f * Mathf.Deg2Rad)) / 3);
+            var direction = new Vector3(0, -Mathf.Sqrt(1 - depth * depth), -depth);
+            var tilt = Quaternion.AngleAxis(-11, Vector3.right);
+            for (int i = 0; i < 3; i++)
+                PositionAround(3, i, tilt * Quaternion.AngleAxis(120 * i, Vector3.forward) * direction, 1.32f);
         }
 
         private void PositionTetrahedron()
@@ -162,26 +173,16 @@ namespace MolecularLab.UI
 
         private void PositionGlucose()
         {
-            // Display the open-chain form. The first carbon has a carbonyl O and no OH hydrogen.
-            const int firstCarbon = 12;
-            const int firstOxygen = 18;
-            int hydrogen = 0;
-            for (int i = 0; i < 6; i++)
+            // Move the twelve hydrogens behind C and O to match the chamber's site order.
+            Atoms.AddRange(Atoms.GetRange(0, 12));
+            Atoms.RemoveRange(0, 12);
+            for (int i = 0; i < Atoms.Count; i++)
             {
-                int carbon = firstCarbon + i;
-                int oxygen = firstOxygen + i;
-                float zigzag = i % 2 == 0 ? 0.28f : -0.28f;
-                Atoms[carbon].Position = new Vector3(i * 2.5f, zigzag, zigzag);
-                if (i > 0)
-                    Bonds.Add((carbon - 1, carbon, 1));
-
-                PositionAround(carbon, oxygen, new Vector3(0f, 1f, 0.24f), 1.25f, i == 0 ? 2 : 1);
-                PositionAround(carbon, hydrogen++, new Vector3(0f, -1f, 0.18f), 1.25f);
-                if (i > 0)
-                    PositionAround(oxygen, hydrogen++, new Vector3(0f, 1f, -0.18f), 1.25f);
+                Atoms[i].Position = GlucoseStructure.Positions[i];
+                Atoms[i].Radius = Atoms[i].Element.Symbol == "H" ? .47f : .66f;
             }
-
-            PositionAround(firstCarbon + 5, hydrogen, new Vector3(1f, -0.22f, 0f), 1.25f);
+            foreach (var (first, second) in GlucoseStructure.Bonds)
+                Bonds.Add((first, second, 1));
         }
 
         private void PositionIronOxide()
